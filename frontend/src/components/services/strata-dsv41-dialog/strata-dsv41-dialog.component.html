@@ -1,0 +1,299 @@
+<h2 mat-dialog-title>
+  {{ isClone ? "Clone" : isEdit ? "Edit" : "Add" }} Strata DeepSeek (dsv41) service
+</h2>
+
+<mat-dialog-content>
+  <form [formGroup]="form" class="strata-form">
+    <!-- Service identity -->
+    <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('name')">
+      <input matInput formControlName="name" placeholder="e.g. strata-dsv41-flash" />
+      <mat-label>Service Name</mat-label>
+      @if (form.controls.name.errors?.["required"]) {
+        <mat-error>Required</mat-error>
+      } @else if (form.controls.name.errors?.["pattern"]) {
+        <mat-error>Starts with letter, alphanumeric + hyphens/underscores, max 128 chars</mat-error>
+      } @else if (form.controls.name.errors?.["nameTaken"]) {
+        <mat-error>Another service already uses this name</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('command')">
+      <input matInput formControlName="command" [matAutocomplete]="commandAuto" placeholder="/home/yar/MyDocs/AiChat/strata-rdna3/run-dsv41.sh" />
+      <mat-label>Command (Strata dsv41 launcher)</mat-label>
+      @if (form.controls.command.errors?.["required"]) {
+        <mat-error>Required</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-autocomplete #commandAuto="matAutocomplete">
+      @for (ec of filteredCommands(); track ec.command) {
+        <mat-option [value]="ec.command">
+          <span class="auto-path">{{ ec.command }}</span>
+          <span class="auto-from">({{ ec.from }})</span>
+        </mat-option>
+      }
+    </mat-autocomplete>
+
+    <!-- ═══════════ Model & Pack ═══════════ -->
+    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('pack', 'engine', 'modelName', 'rocm', 'keysIni')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Model &amp; Pack</mat-panel-title>
+        <mat-panel-description>Empty = the path built into run-dsv41.sh</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <app-file-autocomplete
+        formControlName="pack"
+        label="DeepSeek41 pack (--pack)"
+        placeholder="/mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw"
+        fieldClass="full-width"
+        [existingPaths]="existingPackPaths()"
+      />
+
+      <div class="hint">
+        <mat-icon>info</mat-icon>
+        <span>
+          The pack is a directory holding <code>ds4.txt</code> and a <code>tokenizer/</code> — run-dsv41.sh
+          refuses to start without them. Its GGUFs are read in place from NVMe, not copied.
+        </span>
+      </div>
+
+      <div class="subsection-label">Engine &amp; roots</div>
+
+      <app-file-autocomplete
+        formControlName="engine"
+        label="Engine binary (--engine)"
+        placeholder="repo/build-dsv41-hip/strata-dsv41"
+        fieldClass="full-width"
+        [existingPaths]="existingEnginePaths()"
+      />
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('modelName')">
+          <input matInput formControlName="modelName" placeholder="deepseek-v4.1-flash" matTooltip="Name the model is served under in /v1/models (--model-name). Default: deepseek-v4.1-flash" />
+          <mat-label>Served model name (--model-name)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('rocm')">
+          <input matInput formControlName="rocm" placeholder="/opt/rocm-7.2.2" matTooltip="ROCm root whose lib/ the engine loads (--rocm). Default: /opt/rocm-7.2.2" />
+          <mat-label>ROCm root (--rocm)</mat-label>
+        </mat-form-field>
+      </div>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('keysIni')">
+          <input matInput formControlName="keysIni" placeholder="../llama/keys.ini" matTooltip="File the API key is read from (--keys-ini). The key never becomes an argument — argv is visible in ps. Default: ../llama/keys.ini, overridable with the API_KEY environment variable below" />
+          <mat-label>API key file (--keys-ini)</mat-label>
+        </mat-form-field>
+      </div>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Cards & Context ═══════════ -->
+    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('gpus', 'ctxSize', 'reserveMib', 'cpuThreads', 'ssdCache', 'expertProfile')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Cards &amp; Context</mat-panel-title>
+        <mat-panel-description>Empty fields keep the launcher's or the engine's value</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('gpus')">
+          <input matInput formControlName="gpus" type="text" placeholder="0,1,2,3" [matTooltip]="gpuTooltip()" />
+          <mat-label>Cards (--gpus)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('ctxSize')">
+          <input
+            matInput
+            formControlName="ctxSize"
+            type="text"
+            [matAutocomplete]="ctxAuto"
+            (blur)="onCtxSizeInput()"
+            (keyup.enter)="onCtxSizeInput()"
+            placeholder="e.g. 8K, 32768"
+            matTooltip="Context length (--ctx). Supports 8192, 32K. Default: 8K — the upstream checked the engine at it; the pack promises 1M, but the more context you ask for, the fewer experts stay in VRAM"
+          />
+          <mat-label>Context (--ctx)</mat-label>
+        </mat-form-field>
+        <mat-autocomplete #ctxAuto="matAutocomplete">
+          @for (p of ctxPresets(); track p.label) {
+            <mat-option [value]="p.label">{{ p.label }}</mat-option>
+          }
+        </mat-autocomplete>
+      </div>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('reserveMib')">
+          <input matInput formControlName="reserveMib" type="text" placeholder="engine default" matTooltip="VRAM left free per card (--reserve-mib). Empty leaves the engine's own reserve; a typed value — including 0 — replaces it" />
+          <mat-label>VRAM reserve, MiB (--reserve-mib)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('cpuThreads')">
+          <input matInput formControlName="cpuThreads" type="text" placeholder="engine default (28)" matTooltip="Threads on the experts' CPU lane (--cpu-threads). Empty lets the engine decide — it took 28 on this rig" />
+          <mat-label>CPU threads (--cpu-threads)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('ssdCache')">
+          <input matInput formControlName="ssdCache" type="text" placeholder="auto" matTooltip="RAM-store for experts in GB (--ssd-cache). Empty uses the engine's auto sizing" />
+          <mat-label>Expert RAM-store, GB (--ssd-cache)</mat-label>
+        </mat-form-field>
+      </div>
+
+      <app-file-autocomplete
+        formControlName="expertProfile"
+        label="Hot-expert profile (--expert-profile)"
+        placeholder="read from the pack"
+        fieldClass="full-width"
+        [existingPaths]="existingProfilePaths()"
+      />
+
+      <div class="hint">
+        <mat-icon>info</mat-icon>
+        <span>
+          The engine lays the experts out itself (measured 2026-12-01 on 4×24&nbsp;GB + 247&nbsp;GB RAM:
+          93&nbsp;GB of experts in VRAM, 58&nbsp;GB on the CPU lane). The four fields above only override that
+          when you fill them; the expert profile is read from the pack unless you point at another.
+        </span>
+      </div>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Draft ═══════════ -->
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('dspark', 'dsparkConf')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Draft (DSpark)</mat-panel-title>
+        <mat-panel-description>Speculative drafter — DSpark, not MTP</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('dspark')">
+          <mat-select
+            formControlName="dspark"
+            matTooltip="DSpark drafter (--dspark). This engine has no MTP; auto is what upstream shipped 2026-10-23. Default: auto"
+          >
+            @for (d of dsparkOptions; track d) {
+              <mat-option [value]="d">{{ d }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>DSpark drafter (--dspark)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('dsparkConf')">
+          <input matInput formControlName="dsparkConf" type="text" placeholder="0.65" matTooltip="Draft confidence threshold (--dspark-conf). Default: 0.65" />
+          <mat-label>Draft confidence (--dspark-conf)</mat-label>
+        </mat-form-field>
+      </div>
+
+      @if (isDsparkOff()) {
+        <div class="hint hint-warning" role="alert">
+          <mat-icon>info</mat-icon>
+          <span>
+            --dspark off stops speculative decoding but does not free VRAM — the drafter is still loaded
+            (upstream note 2026-10-23). Use none only if you mean to drop the drafter entirely.
+          </span>
+        </div>
+      }
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Server ═══════════ -->
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('port', 'log', 'readyS')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Server</mat-panel-title>
+        <mat-panel-description>run-dsv41.sh binds 127.0.0.1; the key comes from the environment</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('port')">
+          <input matInput formControlName="port" type="number" matTooltip="API port (--port). Default: 4239 — the same port the Flash-Next services use, so the two cannot run at once" />
+          <mat-label>Port</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('readyS')">
+          <input matInput formControlName="readyS" type="number" min="0" matTooltip="Seconds to wait for the engine to report READY (--ready-s). Default: 3600 — 257 GB are read from disk on start" />
+          <mat-label>Ready timeout, s (--ready-s)</mat-label>
+        </mat-form-field>
+      </div>
+
+      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('log')">
+        <input matInput formControlName="log" placeholder="./logs/dsv41.log" matTooltip="Where the engine's stderr goes (--log). Default: ./logs/dsv41.log; without it the engine output is lost, and a ds4-slots folder is dropped next to it" />
+        <mat-label>Engine log (--log)</mat-label>
+      </mat-form-field>
+
+      <div class="hint">
+        <mat-icon>info</mat-icon>
+        <span>
+          The launcher keeps the key out of argv: it reads API_KEY or the keys file above. Without a
+          key anyone who reaches the port uses the model. Port 4239 is shared with the Flash-Next
+          services — move one of them off it before running both.
+        </span>
+      </div>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Additional ═══════════ -->
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('extraFlags', 'envText')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Additional</mat-panel-title>
+        <mat-panel-description>Options this dialog has no field for</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('extraFlags')">
+        <textarea
+          matInput
+          formControlName="extraFlags"
+          rows="3"
+          wrap="off"
+          class="flags-textarea"
+          placeholder="--some-new-option 3"
+          matTooltip="Launcher arguments kept verbatim, one per line. Loaded from the existing config and written back untouched; the flags above belong to their fields and are ignored here"
+        ></textarea>
+        <mat-label>Other launcher arguments (one per line)</mat-label>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('envText')">
+        <textarea
+          matInput
+          formControlName="envText"
+          rows="3"
+          wrap="off"
+          class="env-textarea"
+          placeholder="API_KEY=sk-...&#10;PATH=/opt/rocm-7.2.2/bin:/usr/bin"
+          matTooltip="Environment variables for the service process (KEY=VALUE, one per line). API_KEY overrides the keys file"
+        ></textarea>
+        <mat-label>Environment variables (KEY=VALUE, one per line)</mat-label>
+      </mat-form-field>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Service unit ═══════════ -->
+    <mat-expansion-panel>
+      <mat-expansion-panel-header>
+        <mat-panel-title>Service unit</mat-panel-title>
+        <mat-panel-description>systemd User / Group / Restart policy</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col">
+          <input matInput formControlName="user" placeholder="yar" [matTooltip]="runAs.userHint()" />
+          <mat-label>Run as user</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col">
+          <input matInput formControlName="group" placeholder="ai" [matTooltip]="runAs.groupHint()" />
+          <mat-label>Run as group</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col">
+          <mat-select formControlName="restart">
+            @for (r of restartOptions; track r) {
+              <mat-option [value]="r">{{ r === "no" ? "no (default)" : r }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>Restart policy</mat-label>
+        </mat-form-field>
+      </div>
+    </mat-expansion-panel>
+  </form>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-stroked-button (click)="cancel()">Cancel</button>
+  <button mat-raised-button color="primary" (click)="save()" [disabled]="form.invalid">
+    {{ isEdit && !isClone ? "Save" : "Create" }}
+  </button>
+</mat-dialog-actions>

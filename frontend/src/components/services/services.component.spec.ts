@@ -11,6 +11,7 @@ import { AccountPasswordService } from "../../services/account-password.service"
 import { ServerIdentityInfo } from "../../models/gpu";
 import { LlamaServerDialogComponent } from "./llama-server-dialog/llama-server-dialog.component";
 import { StrataRdna3DialogComponent } from "./strata-rdna3-dialog/strata-rdna3-dialog.component";
+import { StrataDsv41DialogComponent } from "./strata-dsv41-dialog/strata-dsv41-dialog.component";
 import { ServiceConfig, ServiceStatus } from "../../models/service";
 
 const STATUSES: ServiceStatus[] = [
@@ -245,6 +246,39 @@ describe("ServicesComponent", () => {
     component.addService("strata-rdna3");
     expect(dialog.open).toHaveBeenCalledWith(
       StrataRdna3DialogComponent,
+      expect.objectContaining({ data: expect.objectContaining({ config: null }) }),
+    );
+  });
+
+  it("opens the strata-dsv41 dialog for a dsv41 config, not the generic one", async () => {
+    await fixture.whenStable();
+    const dsv41: ServiceConfig = {
+      name: "strata-dsv41-flash",
+      type: "strata-dsv41",
+      command: "/home/yar/MyDocs/AiChat/strata-rdna3/run-dsv41.sh",
+      flags: ["--ctx 32768"],
+    };
+    const svc: ServiceWithConfig = {
+      name: dsv41.name,
+      running: false,
+      enabled: false,
+      installed: true,
+      config: dsv41,
+      hasConfig: true,
+    };
+
+    component.editService(svc);
+    expect(dialog.open).toHaveBeenCalledWith(
+      StrataDsv41DialogComponent,
+      expect.objectContaining({
+        data: expect.objectContaining({ config: dsv41, clone: false }),
+      }),
+    );
+
+    dialog.open.mockClear();
+    component.addService("strata-dsv41");
+    expect(dialog.open).toHaveBeenCalledWith(
+      StrataDsv41DialogComponent,
       expect.objectContaining({ data: expect.objectContaining({ config: null }) }),
     );
   });

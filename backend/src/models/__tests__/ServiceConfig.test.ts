@@ -62,6 +62,28 @@ unit.user=yar
     );
   });
 
+  it("recognises the strata-dsv41 type and writes it back", () => {
+    const cfg = parseConfigFile(
+      "strata-dsv41-flash",
+      `type=strata-dsv41
+command=/home/yar/MyDocs/AiChat/strata-rdna3/run-dsv41.sh
+unit.user=yar
+--pack /mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw
+--ctx 32768
+`,
+    );
+
+    expect(cfg.type).toBe("strata-dsv41");
+    expect(cfg.user).toBe("yar");
+    expect(cfg.flags).toEqual([
+      "--pack /mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw",
+      "--ctx 32768",
+    ]);
+    expect(serializeConfig(cfg)).toBe(
+      "type=strata-dsv41\ncommand=/home/yar/MyDocs/AiChat/strata-rdna3/run-dsv41.sh\nunit.user=yar\n--pack /mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw\n--ctx 32768\n",
+    );
+  });
+
   it("drops an unknown type instead of guessing one", () => {
     const cfg = parseConfigFile("odd", `type=strata\ncommand=/bin/true\n`);
     expect(cfg.type).toBeUndefined();
