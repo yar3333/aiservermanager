@@ -48,10 +48,9 @@ export class NvidiaSmiUsageProbe implements GpuUsageProbe {
       const vramUsedMiB = parseFloat(parts[3]);
       let busId = parts[4];
 
-      // Normalize to lspci format: strip "0000:" domain prefix (Linux)
-      if (busId.startsWith("0000:")) {
-        busId = busId.slice(5);
-      }
+      // Normalize to lspci format: strip PCI domain prefix.
+      // Linux: "0000:01:00.0"; Windows: "00000000:06:00.0".
+      busId = busId.replace(/^0+:/, "");
 
       // Key: prefer pciBusId, fallback to index
       const key = busId || `NVIDIA:${index}`;
