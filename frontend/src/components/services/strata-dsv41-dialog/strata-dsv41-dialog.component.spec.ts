@@ -95,10 +95,7 @@ describe("StrataDsv41DialogComponent", () => {
     expect(f.reserveMib.value).toBe("2048");
     expect(f.dspark.value).toBe("on");
     // untouched: run-dsv41.sh defaults
-    expect(f.engine.value).toBe("");
     expect(f.modelName.value).toBe("");
-    expect(f.rocm.value).toBe("");
-    expect(f.keysIni.value).toBe("");
     expect(f.gpus.value).toBe("0,1,2,3");
     expect(f.cpuThreads.value).toBe("");
     expect(f.ssdCache.value).toBe("");
@@ -179,6 +176,32 @@ describe("StrataDsv41DialogComponent", () => {
     expect(component.form.controls.extraFlags.value).toBe("--some-future-flag 3\n--dry-run");
     component.save();
     expect(saved().flags).toEqual([`--pack ${PACK}`, "--some-future-flag 3", "--dry-run"]);
+  });
+
+  it("keeps --engine, --rocm and --keys-ini verbatim now that they have no field", () => {
+    create({
+      name: "a",
+      type: "strata-dsv41",
+      command: RUN_DSV41,
+      flags: [
+        `--pack ${PACK}`,
+        "--engine /opt/strata/build-dsv41-hip/strata-dsv41",
+        "--rocm /opt/rocm-7.2.2",
+        "--keys-ini ../llama/keys.ini",
+      ],
+    });
+    // They are no longer structured fields, so they belong to the verbatim textarea…
+    expect(component.form.controls.extraFlags.value).toBe(
+      "--engine /opt/strata/build-dsv41-hip/strata-dsv41\n--rocm /opt/rocm-7.2.2\n--keys-ini ../llama/keys.ini",
+    );
+    // …and survive a save rather than being dropped.
+    component.save();
+    expect(saved().flags).toEqual([
+      `--pack ${PACK}`,
+      "--engine /opt/strata/build-dsv41-hip/strata-dsv41",
+      "--rocm /opt/rocm-7.2.2",
+      "--keys-ini ../llama/keys.ini",
+    ]);
   });
 
   it("collapses the spaces typed into a card list before they reach argv", () => {

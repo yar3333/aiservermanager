@@ -38,14 +38,14 @@ export interface StrataDsv41DialogData {
  * the four knobs whose run-dsv41.sh default means "don't pass the flag, the engine picks it"
  * (reserve-mib, cpu-threads, ssd-cache, expert-profile): an empty field emits nothing, a typed
  * value — including 0 — replaces the engine's choice.
+ *
+ * The engine path, ROCm root and keys file have no fields on purpose: run-dsv41.sh keeps their
+ * defaults fixed to this launcher, and the API key is fed through the environment instead.
  */
 const DEFAULT_OPTIONS = {
-  // Model & pack
+  // Model
   pack: "",
-  engine: "",
   modelName: "",
-  rocm: "",
-  keysIni: "",
   // Cards & context
   gpus: "0,1,2,3",
   ctxSize: 8192,
@@ -71,10 +71,7 @@ const DSPARK_OPTIONS = ["auto", "on", "off", "none"];
 /** Flags the structured fields own; anything else stays verbatim in the extra-flags field. */
 const KNOWN_DSV41_FLAGS = new Set([
   "--pack",
-  "--engine",
   "--model-name",
-  "--rocm",
-  "--keys-ini",
   "--gpus",
   "--ctx",
   "--reserve-mib",
@@ -211,12 +208,9 @@ export class StrataDsv41DialogComponent implements OnInit {
       },
     ],
     command: [this.data.config?.command ?? "", Validators.required],
-    // Model & pack
+    // Model
     pack: [DEFAULT_OPTIONS.pack],
-    engine: [DEFAULT_OPTIONS.engine],
     modelName: [DEFAULT_OPTIONS.modelName],
-    rocm: [DEFAULT_OPTIONS.rocm],
-    keysIni: [DEFAULT_OPTIONS.keysIni],
     // Cards & context
     gpus: [DEFAULT_OPTIONS.gpus],
     ctxSize: [formatContextSize(DEFAULT_OPTIONS.ctxSize, 1)],
@@ -271,7 +265,6 @@ export class StrataDsv41DialogComponent implements OnInit {
   // ── Paths reused from other configs ──
 
   readonly existingPackPaths = computed<string[]>(() => this.existingFlagValues("--pack"));
-  readonly existingEnginePaths = computed<string[]>(() => this.existingFlagValues("--engine"));
   readonly existingProfilePaths = computed<string[]>(() => this.existingFlagValues("--expert-profile"));
 
   /** Values one flag already has in the other configs. */
@@ -356,12 +349,9 @@ export class StrataDsv41DialogComponent implements OnInit {
     const f = this.form.controls;
     const flags = cfg.flags ?? [];
 
-    // Model & pack
+    // Model
     f.pack.setValue(flagStr(flags, "--pack", DEFAULT_OPTIONS.pack));
-    f.engine.setValue(flagStr(flags, "--engine", DEFAULT_OPTIONS.engine));
     f.modelName.setValue(flagStr(flags, "--model-name", DEFAULT_OPTIONS.modelName));
-    f.rocm.setValue(flagStr(flags, "--rocm", DEFAULT_OPTIONS.rocm));
-    f.keysIni.setValue(flagStr(flags, "--keys-ini", DEFAULT_OPTIONS.keysIni));
 
     // Cards & context
     f.gpus.setValue(flagStr(flags, "--gpus", DEFAULT_OPTIONS.gpus));
@@ -437,19 +427,16 @@ export class StrataDsv41DialogComponent implements OnInit {
   }
 
   /**
-   * Argument order mirrors run-dsv41.sh `--help` (model & pack → cards & context → draft →
+   * Argument order mirrors run-dsv41.sh `--help` (model → cards & context → draft →
    * server), so re-saving an existing config shuffles nothing.
    */
   buildFlags(): string[] {
     const flags: string[] = [];
     const c = this.form.controls;
 
-    // Model & pack
+    // Model
     this.addIf(flags, "--pack", c.pack.value, DEFAULT_OPTIONS.pack);
-    this.addIf(flags, "--engine", c.engine.value, DEFAULT_OPTIONS.engine);
     this.addIf(flags, "--model-name", c.modelName.value, DEFAULT_OPTIONS.modelName);
-    this.addIf(flags, "--rocm", c.rocm.value, DEFAULT_OPTIONS.rocm);
-    this.addIf(flags, "--keys-ini", c.keysIni.value, DEFAULT_OPTIONS.keysIni);
 
     // Cards & context
     this.addIf(flags, "--gpus", collapseList(c.gpus.value), DEFAULT_OPTIONS.gpus);

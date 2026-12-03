@@ -35,7 +35,7 @@
     </mat-autocomplete>
 
     <!-- ═══════════ Model & Pack ═══════════ -->
-    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('pack', 'engine', 'modelName', 'rocm', 'keysIni')">
+    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('pack', 'modelName')">
       <mat-expansion-panel-header>
         <mat-panel-title>Model &amp; Pack</mat-panel-title>
         <mat-panel-description>Empty = the path built into run-dsv41.sh</mat-panel-description>
@@ -57,32 +57,12 @@
         </span>
       </div>
 
-      <div class="subsection-label">Engine &amp; roots</div>
-
-      <app-file-autocomplete
-        formControlName="engine"
-        label="Engine binary (--engine)"
-        placeholder="repo/build-dsv41-hip/strata-dsv41"
-        fieldClass="full-width"
-        [existingPaths]="existingEnginePaths()"
-      />
+      <div class="subsection-label">Served model name</div>
 
       <div class="form-row">
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('modelName')">
           <input matInput formControlName="modelName" placeholder="deepseek-v4.1-flash" matTooltip="Name the model is served under in /v1/models (--model-name). Default: deepseek-v4.1-flash" />
           <mat-label>Served model name (--model-name)</mat-label>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('rocm')">
-          <input matInput formControlName="rocm" placeholder="/opt/rocm-7.2.2" matTooltip="ROCm root whose lib/ the engine loads (--rocm). Default: /opt/rocm-7.2.2" />
-          <mat-label>ROCm root (--rocm)</mat-label>
-        </mat-form-field>
-      </div>
-
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('keysIni')">
-          <input matInput formControlName="keysIni" placeholder="../llama/keys.ini" matTooltip="File the API key is read from (--keys-ini). The key never becomes an argument — argv is visible in ps. Default: ../llama/keys.ini, overridable with the API_KEY environment variable below" />
-          <mat-label>API key file (--keys-ini)</mat-label>
         </mat-form-field>
       </div>
     </mat-expansion-panel>
@@ -219,8 +199,10 @@
       <div class="hint">
         <mat-icon>info</mat-icon>
         <span>
-          The launcher keeps the key out of argv: it reads API_KEY or the keys file above. Without a
-          key anyone who reaches the port uses the model. Port 4239 is shared with the Flash-Next
+          The launcher keeps the key out of argv: it reads the <code>API_KEY</code> environment
+          variable (set it under Additional below) or the default keys file
+          <code>../llama/keys.ini</code>. Without a key anyone who reaches the port uses the model.
+          Port 4239 is shared with the Flash-Next
           services — move one of them off it before running both.
         </span>
       </div>
