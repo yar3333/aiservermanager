@@ -68,7 +68,7 @@
     </mat-expansion-panel>
 
     <!-- ═══════════ Cards & Context ═══════════ -->
-    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('gpus', 'ctxSize', 'reserveMib', 'cpuThreads', 'ssdCache', 'expertProfile')">
+    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('gpus', 'tp', 'ctxSize', 'reserveMib', 'cpuThreads', 'ssdCache', 'mmapExperts', 'prefillChunk', 'expertProfile')">
       <mat-expansion-panel-header>
         <mat-panel-title>Cards &amp; Context</mat-panel-title>
         <mat-panel-description>Empty fields keep the launcher's or the engine's value</mat-panel-description>
@@ -78,6 +78,11 @@
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('gpus')">
           <input matInput formControlName="gpus" type="text" placeholder="0,1,2,3" [matTooltip]="gpuTooltip()" />
           <mat-label>Cards (--gpus)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('tp')">
+          <input matInput formControlName="tp" type="text" placeholder="engine default (2)" matTooltip="Tensor-parallel width (--tp). Empty keeps the engine's 2. 1 gives every card its own group with its own expert budget instead of the pair's min — on an unbalanced pair this returns idle VRAM; may change speed" />
+          <mat-label>Tensor parallel (--tp)</mat-label>
         </mat-form-field>
 
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('ctxSize')">
@@ -111,9 +116,28 @@
           <mat-label>CPU threads (--cpu-threads)</mat-label>
         </mat-form-field>
 
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('prefillChunk')">
+          <input matInput formControlName="prefillChunk" type="text" placeholder="4096" matTooltip="Tokens per prompt chunk (--prefill-chunk). Launcher default: 4096 — the chunk buffers cost ~1.5 GB VRAM per card and take it from the experts; the engine's own 8192 was ~9% slower on prefill. Max 32768" />
+          <mat-label>Prefill chunk, tokens (--prefill-chunk)</mat-label>
+        </mat-form-field>
+      </div>
+
+      <div class="form-row">
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('ssdCache')">
-          <input matInput formControlName="ssdCache" type="text" placeholder="auto" matTooltip="RAM-store for experts in GB (--ssd-cache). Empty uses the engine's auto sizing" />
+          <input matInput formControlName="ssdCache" type="text" placeholder="200 (run-dsv41.sh default)" matTooltip="RAM-store for experts in GB (--ssd-cache). Empty keeps the launcher's 200 GB; 0 disables the store (the Unsloth Q4 pack needs 0)" />
           <mat-label>Expert RAM-store, GB (--ssd-cache)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('mmapExperts')">
+          <mat-select
+            formControlName="mmapExperts"
+            matTooltip="Read the experts' CPU lane in place (on) or copy it into anonymous RAM (off); auto lets the engine decide (--mmap-experts). Default: auto"
+          >
+            @for (m of mmapExpertsOptions; track m) {
+              <mat-option [value]="m">{{ m }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>mmap experts (--mmap-experts)</mat-label>
         </mat-form-field>
       </div>
 
@@ -129,8 +153,9 @@
         <mat-icon>info</mat-icon>
         <span>
           The engine lays the experts out itself (measured 2026-12-01 on 4×24&nbsp;GB + 247&nbsp;GB RAM:
-          93&nbsp;GB of experts in VRAM, 58&nbsp;GB on the CPU lane). The four fields above only override that
-          when you fill them; the expert profile is read from the pack unless you point at another.
+          93&nbsp;GB of experts in VRAM, 58&nbsp;GB on the CPU lane). These fields only override that
+          when you change them from their defaults; the expert profile is read from the pack unless you
+          point at another.
         </span>
       </div>
     </mat-expansion-panel>
@@ -146,7 +171,7 @@
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('dspark')">
           <mat-select
             formControlName="dspark"
-            matTooltip="DSpark drafter (--dspark). This engine has no MTP; auto is what upstream shipped 2026-10-23. Default: auto"
+            matTooltip="DSpark drafter (--dspark). This engine has no MTP. Default: on — with the 200 GB RAM-store it gives +28% decode on this pack; auto lets the engine decide"
           >
             @for (d of dsparkOptions; track d) {
               <mat-option [value]="d">{{ d }}</mat-option>

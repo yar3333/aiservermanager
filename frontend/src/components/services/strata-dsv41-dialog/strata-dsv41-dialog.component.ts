@@ -35,9 +35,9 @@ export interface StrataDsv41DialogData {
 /**
  * Every default below is the value strata-rdna3/run-dsv41.sh itself documents in `--help`, so a
  * field left at its default emits nothing and the launcher keeps deciding it. The exceptions are
- * the four knobs whose run-dsv41.sh default means "don't pass the flag, the engine picks it"
- * (reserve-mib, cpu-threads, ssd-cache, expert-profile): an empty field emits nothing, a typed
- * value — including 0 — replaces the engine's choice.
+ * the knobs whose run-dsv41.sh default means "don't pass the flag, the engine picks it"
+ * (reserve-mib, cpu-threads, ssd-cache, expert-profile, tp, mmap-experts): an empty/auto field
+ * emits nothing, a typed value — including 0 — replaces the engine's choice.
  *
  * The engine path, ROCm root and keys file have no fields on purpose: run-dsv41.sh keeps their
  * defaults fixed to this launcher, and the API key is fed through the environment instead.
@@ -48,13 +48,16 @@ const DEFAULT_OPTIONS = {
   modelName: "",
   // Cards & context
   gpus: "0,1,2,3",
+  tp: "",
   ctxSize: 8192,
   reserveMib: "",
   cpuThreads: "",
   ssdCache: "",
+  mmapExperts: "auto",
+  prefillChunk: 4096,
   expertProfile: "",
   // Draft
-  dspark: "auto",
+  dspark: "on",
   dsparkConf: "0.65",
   // Server
   port: 4239,
@@ -68,15 +71,21 @@ const DEFAULT_OPTIONS = {
 /** --dspark accepts these; the drafter is DSpark, not MTP (docs/DEEPSEEK41.md). */
 const DSPARK_OPTIONS = ["auto", "on", "off", "none"];
 
+/** --mmap-experts: auto leaves the choice to the engine. */
+const MMAP_EXPERTS_OPTIONS = ["auto", "on", "off"];
+
 /** Flags the structured fields own; anything else stays verbatim in the extra-flags field. */
 const KNOWN_DSV41_FLAGS = new Set([
   "--pack",
   "--model-name",
   "--gpus",
+  "--tp",
   "--ctx",
   "--reserve-mib",
   "--cpu-threads",
   "--ssd-cache",
+  "--mmap-experts",
+  "--prefill-chunk",
   "--expert-profile",
   "--dspark",
   "--dspark-conf",
@@ -167,6 +176,7 @@ export class StrataDsv41DialogComponent implements OnInit {
   readonly isClone = this.data.clone === true;
 
   readonly dsparkOptions = DSPARK_OPTIONS;
+  readonly mmapExpertsOptions = MMAP_EXPERTS_OPTIONS;
 
   /** All unique commands from other configs (excludes current in edit mode). */
   readonly allExistingCommands = computed<{ command: string; from: string }[]>(() => {
@@ -213,10 +223,13 @@ export class StrataDsv41DialogComponent implements OnInit {
     modelName: [DEFAULT_OPTIONS.modelName],
     // Cards & context
     gpus: [DEFAULT_OPTIONS.gpus],
+    tp: [DEFAULT_OPTIONS.tp],
     ctxSize: [formatContextSize(DEFAULT_OPTIONS.ctxSize, 1)],
     reserveMib: [DEFAULT_OPTIONS.reserveMib],
     cpuThreads: [DEFAULT_OPTIONS.cpuThreads],
     ssdCache: [DEFAULT_OPTIONS.ssdCache],
+    mmapExperts: [DEFAULT_OPTIONS.mmapExperts],
+    prefillChunk: [DEFAULT_OPTIONS.prefillChunk as number | string],
     expertProfile: [DEFAULT_OPTIONS.expertProfile],
     // Draft
     dspark: [DEFAULT_OPTIONS.dspark],
@@ -355,10 +368,13 @@ export class StrataDsv41DialogComponent implements OnInit {
 
     // Cards & context
     f.gpus.setValue(flagStr(flags, "--gpus", DEFAULT_OPTIONS.gpus));
+    f.tp.setValue(flagRaw(flags, "--tp"));
     f.ctxSize.setValue(formatContextSize(flagNum(flags, "--ctx", DEFAULT_OPTIONS.ctxSize), 1));
     f.reserveMib.setValue(flagRaw(flags, "--reserve-mib"));
     f.cpuThreads.setValue(flagRaw(flags, "--cpu-threads"));
     f.ssdCache.setValue(flagRaw(flags, "--ssd-cache"));
+    f.mmapExperts.setValue(flagStr(flags, "--mmap-experts", DEFAULT_OPTIONS.mmapExperts));
+    f.prefillChunk.setValue(flagNum(flags, "--prefill-chunk", DEFAULT_OPTIONS.prefillChunk));
     f.expertProfile.setValue(flagStr(flags, "--expert-profile", DEFAULT_OPTIONS.expertProfile));
 
     // Draft
@@ -440,12 +456,17 @@ export class StrataDsv41DialogComponent implements OnInit {
 
     // Cards & context
     this.addIf(flags, "--gpus", collapseList(c.gpus.value), DEFAULT_OPTIONS.gpus);
+    this.addWhenSet(flags, "--tp", c.tp.value);
     // A cleared context field parses to 0, which run-dsv41.sh would reject — emit nothing then.
     const ctxTokens = +parseContextSize(c.ctxSize.value ?? "");
     if (ctxTokens > 0) this.addIf(flags, "--ctx", ctxTokens, DEFAULT_OPTIONS.ctxSize);
     this.addWhenSet(flags, "--reserve-mib", c.reserveMib.value);
     this.addWhenSet(flags, "--cpu-threads", c.cpuThreads.value);
     this.addWhenSet(flags, "--ssd-cache", c.ssdCache.value);
+    this.addIf(flags, "--mmap-experts", c.mmapExperts.value, DEFAULT_OPTIONS.mmapExperts);
+    // A cleared chunk field parses to 0, which run-dsv41.sh would reject — emit nothing then.
+    const prefillChunk = Number(c.prefillChunk.value);
+    if (prefillChunk > 0) this.addIf(flags, "--prefill-chunk", prefillChunk, DEFAULT_OPTIONS.prefillChunk);
     this.addWhenSet(flags, "--expert-profile", c.expertProfile.value);
 
     // Draft

@@ -13,12 +13,12 @@ const RUN_DSV41 = "/home/yar/MyDocs/AiChat/strata-rdna3/run-dsv41.sh";
 const PACK = "/mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw";
 const PROFILE = "/mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw/hot-experts.bin";
 
-/** A realistic dsv41 service: pack, a bigger context, an explicit reserve, drafter on. */
+/** A realistic dsv41 service: pack, a bigger context, an explicit reserve, drafter left on auto. */
 const BASE_CONFIG: ServiceConfig = {
   name: "strata-dsv41-flash",
   type: "strata-dsv41",
   command: RUN_DSV41,
-  flags: [`--pack ${PACK}`, "--ctx 32768", "--reserve-mib 2048", "--dspark on"],
+  flags: [`--pack ${PACK}`, "--ctx 32768", "--reserve-mib 2048", "--dspark auto"],
   user: "yar",
 };
 
@@ -93,12 +93,15 @@ describe("StrataDsv41DialogComponent", () => {
     expect(f.pack.value).toBe(PACK);
     expect(f.ctxSize.value).toBe("32K");
     expect(f.reserveMib.value).toBe("2048");
-    expect(f.dspark.value).toBe("on");
+    expect(f.dspark.value).toBe("auto");
     // untouched: run-dsv41.sh defaults
     expect(f.modelName.value).toBe("");
     expect(f.gpus.value).toBe("0,1,2,3");
+    expect(f.tp.value).toBe("");
     expect(f.cpuThreads.value).toBe("");
     expect(f.ssdCache.value).toBe("");
+    expect(f.mmapExperts.value).toBe("auto");
+    expect(f.prefillChunk.value).toBe(4096);
     expect(f.expertProfile.value).toBe("");
     expect(f.dsparkConf.value).toBe("0.65");
     expect(f.port.value).toBe(4239);
@@ -126,14 +129,15 @@ describe("StrataDsv41DialogComponent", () => {
     expect(saved().environment).toBeUndefined();
   });
 
-  it("omits --dspark while it stays auto and emits it when switched", () => {
+  it("omits --dspark while it sits on the launcher default (on) and emits it when switched", () => {
     create(null);
     component.form.controls.name.setValue("strata-dsv41-new");
     component.form.controls.command.setValue(RUN_DSV41);
+    expect(component.form.controls.dspark.value).toBe("on");
     expect(component.isControlChanged("dspark")).toBe(false);
-    component.form.controls.dspark.setValue("off");
+    component.form.controls.dspark.setValue("auto");
     component.save();
-    expect(saved().flags).toEqual(["--dspark off"]);
+    expect(saved().flags).toEqual(["--dspark auto"]);
   });
 
   it("emits a 0 for the fields whose launcher default means the engine decides", () => {
@@ -149,6 +153,49 @@ describe("StrataDsv41DialogComponent", () => {
     component.save();
     expect(lastSaved().flags).not.toContain("--cpu-threads 0");
     expect(lastSaved().flags).not.toContain("--ssd-cache 0");
+  });
+
+  it("emits --tp, --mmap-experts and --prefill-chunk only when they leave their defaults", () => {
+    create(null);
+    component.form.controls.name.setValue("strata-dsv41-new");
+    component.form.controls.command.setValue(RUN_DSV41);
+    component.save();
+    expect(saved().flags).toEqual([]);
+
+    component.form.controls.tp.setValue("1");
+    component.form.controls.mmapExperts.setValue("off");
+    component.form.controls.prefillChunk.setValue(8192);
+    component.save();
+    expect(lastSaved().flags).toEqual(["--tp 1", "--mmap-experts off", "--prefill-chunk 8192"]);
+
+    // Back to the launcher's own values — nothing is emitted for them again.
+    component.form.controls.tp.setValue("");
+    component.form.controls.mmapExperts.setValue("auto");
+    component.form.controls.prefillChunk.setValue(4096);
+    component.save();
+    expect(lastSaved().flags).toEqual([]);
+
+    // A cleared chunk field must not reach run-dsv41.sh as 0.
+    component.form.controls.prefillChunk.setValue("");
+    component.save();
+    expect(lastSaved().flags).toEqual([]);
+  });
+
+  it("reads the new placement flags back from a stored config", () => {
+    create({
+      name: "strata-dsv41-q4",
+      type: "strata-dsv41",
+      command: RUN_DSV41,
+      flags: ["--tp 1", "--ssd-cache 0", "--mmap-experts off", "--prefill-chunk 4096"],
+    });
+    const f = component.form.controls;
+    expect(f.tp.value).toBe("1");
+    expect(f.ssdCache.value).toBe("0");
+    expect(f.mmapExperts.value).toBe("off");
+    expect(f.prefillChunk.value).toBe(4096);
+
+    component.save();
+    expect(saved().flags).toEqual(["--tp 1", "--ssd-cache 0", "--mmap-experts off"]);
   });
 
   it("formats the context and emits the raw token count", () => {
