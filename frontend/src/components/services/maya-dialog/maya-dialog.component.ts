@@ -1,0 +1,551 @@
+import { Component, inject, signal, computed, OnInit, DestroyRef, ChangeDetectorRef } from "@angular/core";
+import { CommonModule } from "@angular/common";
+import { FormsModule, ReactiveFormsModule, FormBuilder, Validators } from "@angular/forms";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
+import { MatButtonModule } from "@angular/material/button";
+import { MatExpansionModule } from "@angular/material/expansion";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatDialogModule, MatDialogRef, MAT_DIALOG_DATA } from "@angular/material/dialog";
+import { MatIconModule } from "@angular/material/icon";
+import { MatSelectModule } from "@angular/material/select";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { ServiceConfig, ServiceRestart, SERVICE_RESTART_VALUES, ServiceType } from "../../../models/service";
+import { SystemService } from "../../../services/system.service";
+import { GpuService } from "../../../services/gpu.service";
+import { Gpu } from "../../../models/gpu";
+import { buildRunAsLabels } from "../../../utils/run-as-fields";
+import { syncDisabledControls } from "../../../utils/disabled-controls";
+import { uniqueServiceName } from "../../../utils/service-name";
+import { findFlag } from "../llama-server-dialog/flag-parsing";
+import { FileAutocompleteComponent } from "../../shared/file-autocomplete/file-autocomplete.component";
+import { parseContextSize, formatContextSize, CONTEXT_PRESETS } from "../../../utils/context-size";
+import { of, catchError } from "rxjs";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
+
+export interface MayaDialogData {
+  /** Existing config for edit mode, or null for create. */
+  config: ServiceConfig | null;
+  /** All user-created configs (for command quick-select and path reuse). */
+  allConfigs?: ServiceConfig[];
+  /** Clone mode: prefill from an existing config but create a new service (name stays editable). */
+  clone?: boolean;
+}
+
+/**
+ * run.sh keeps almost every knob in the installed engine config (`maya-exl3-4.05bpw-hip.json`,
+ * the one `maya.py --setup` writes) and only patches what it is handed, so nearly every default
+ * below is "" — an empty field emits nothing and the installed config keeps deciding. The two
+ * exceptions are the launcher's own hard defaults, `--port 4239` and `--host 127.0.0.1`.
+ *
+ * `--python` and `--keys-ini` have no fields on purpose: run.sh pins them to this checkout and
+ * the API key is fed through the environment instead. They survive a save verbatim.
+ */
+const DEFAULT_OPTIONS = {
+  // Model & config
+  config: "",
+  // Layout & memory
+  gpus: "",
+  ctxSize: "",
+  kvStreaming: "",
+  kvResident: "",
+  prefill: "",
+  expertCache: "",
+  vramReserveMib: "",
+  engineEnv: "",
+  parallel: "",
+  // Modes
+  vision: "",
+  ablation: "",
+  reasoningEffort: "",
+  // Server
+  port: 4239,
+  host: "127.0.0.1",
+  log: "",
+  // Free-form
+  extraFlags: "",
+  envText: "",
+};
+
+/** on|off switches; "" means "the installed config decides", exactly like omitting the flag. */
+const ON_OFF_OPTIONS = ["", "on", "off"];
+
+/** --reasoning-effort accepts these; "" is the config's own value. */
+const EFFORT_OPTIONS = ["", "none", "low", "high", "max"];
+
+/** Flags the structured fields own; anything else stays verbatim in the extra-flags field. */
+const KNOWN_MAYA_FLAGS = new Set([
+  "--config",
+  "--gpus",
+  "--ctx",
+  "--kv-streaming",
+  "--kv-resident",
+  "--prefill",
+  "--expert-cache",
+  "--vram-reserve-mib",
+  "--env",
+  "--parallel",
+  "--vision",
+  "--ablation",
+  "--reasoning-effort",
+  "--port",
+  "--host",
+  "--log",
+]);
+
+const NAME_REGEX = "^[a-zA-Z][a-zA-Z0-9_-]{0,127}$";
+
+/** null/undefined and "" are the same setting here: "leave it to the installed config". */
+function normalize(value: unknown): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/**
+ * Comma-separated list without whitespace ("0, 1, 2" → "0,1,2"). run.sh splits argv, so a
+ * space in the list would reach the parser as a second argument and abort the launch.
+ */
+function collapseList(value: unknown): string {
+  return normalize(value)
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(",");
+}
+
+/** Return true when the current form value differs from the launcher default. */
+function isChanged(controlName: string, formValue: unknown): boolean {
+  const defaultVal = (DEFAULT_OPTIONS as Record<string, unknown>)[controlName];
+  if (defaultVal === undefined) return false;
+  return normalize(formValue) !== normalize(defaultVal);
+}
+
+function flagStr(flags: string[], name: string, fallback: string): string {
+  const val = findFlag(flags, name);
+  return val !== null && val !== "" ? val : fallback;
+}
+
+function flagNum(flags: string[], name: string, fallback: number): number {
+  const val = findFlag(flags, name);
+  if (val !== null) {
+    const parsed = parseInt(val, 10);
+    return isNaN(parsed) ? fallback : parsed;
+  }
+  return fallback;
+}
+
+/** Raw string of a numeric flag, so a stored `0` is not confused with an unset field. */
+function flagRaw(flags: string[], name: string): string {
+  return findFlag(flags, name) ?? "";
+}
+
+/** Every value of a repeatable flag, in the order the config lists them. */
+function flagAll(flags: string[], name: string): string[] {
+  const result: string[] = [];
+  for (const entry of flags) {
+    const key = entry.split(/\s|=/)[0];
+    if (key !== name) continue;
+    const rest = entry.slice(key.length).replace(/^[=\s]+/, "").trim();
+    if (rest) result.push(rest);
+  }
+  return result;
+}
+
+@Component({
+  selector: "app-maya-dialog",
+  standalone: true,
+  imports: [
+    CommonModule,
+    FormsModule,
+    ReactiveFormsModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatExpansionModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatDialogModule,
+    MatIconModule,
+    MatSelectModule,
+    MatTooltipModule,
+    FileAutocompleteComponent,
+  ],
+  templateUrl: "./maya-dialog.component.html",
+  styleUrls: ["./maya-dialog.component.scss"],
+})
+export class MayaDialogComponent implements OnInit {
+  private fb = inject(FormBuilder);
+  private dialogRef = inject(MatDialogRef<MayaDialogComponent>);
+  private data: MayaDialogData = inject(MAT_DIALOG_DATA);
+  private gpuService = inject(GpuService);
+  private cdr = inject(ChangeDetectorRef);
+  private destroyRef = inject(DestroyRef);
+
+  /** Wording and the group field follow the backend OS, not the browser. */
+  private system = inject(SystemService);
+  readonly runAs = buildRunAsLabels(this.system.windows);
+
+  readonly isEdit = this.data.config !== null;
+  readonly isClone = this.data.clone === true;
+
+  readonly onOffOptions = ON_OFF_OPTIONS;
+  readonly effortOptions = EFFORT_OPTIONS;
+
+  /** All unique commands from other configs (excludes current in edit mode). */
+  readonly allExistingCommands = computed<{ command: string; from: string }[]>(() => {
+    const all = this.data.allConfigs ?? [];
+    const currentName = this.data.config?.name ?? null;
+    const seen = new Set<string>();
+    const result: { command: string; from: string }[] = [];
+    for (const cfg of all) {
+      if (cfg.name === currentName) continue;
+      if (!seen.has(cfg.command)) {
+        seen.add(cfg.command);
+        result.push({ command: cfg.command, from: cfg.name });
+      }
+    }
+    return result;
+  });
+
+  private _commandValue = signal<string>(this.data.config?.command ?? "");
+  readonly commandValue = this._commandValue.asReadonly();
+
+  readonly filteredCommands = computed(() => {
+    const query = this.commandValue()?.toLowerCase() ?? "";
+    return this.allExistingCommands().filter(
+      (ec) => ec.command.toLowerCase().includes(query) || ec.from.toLowerCase().includes(query),
+    );
+  });
+
+  // ── Form ──
+
+  form = this.fb.group({
+    name: [
+      this.data.config?.name ?? "",
+      {
+        validators: [
+          Validators.required,
+          Validators.pattern(NAME_REGEX),
+          uniqueServiceName(this.data.allConfigs ?? [], this.data.config?.name ?? null),
+        ],
+      },
+    ],
+    command: [this.data.config?.command ?? "", Validators.required],
+    // Model & config
+    config: [DEFAULT_OPTIONS.config],
+    // Layout & memory
+    gpus: [DEFAULT_OPTIONS.gpus],
+    ctxSize: [DEFAULT_OPTIONS.ctxSize],
+    kvStreaming: [DEFAULT_OPTIONS.kvStreaming],
+    kvResident: [DEFAULT_OPTIONS.kvResident],
+    prefill: [DEFAULT_OPTIONS.prefill],
+    expertCache: [DEFAULT_OPTIONS.expertCache],
+    vramReserveMib: [DEFAULT_OPTIONS.vramReserveMib],
+    engineEnv: [DEFAULT_OPTIONS.engineEnv],
+    parallel: [DEFAULT_OPTIONS.parallel],
+    // Modes
+    vision: [DEFAULT_OPTIONS.vision],
+    ablation: [DEFAULT_OPTIONS.ablation],
+    reasoningEffort: [DEFAULT_OPTIONS.reasoningEffort],
+    // Server
+    port: [DEFAULT_OPTIONS.port],
+    host: [DEFAULT_OPTIONS.host],
+    log: [DEFAULT_OPTIONS.log],
+    // Free-form
+    extraFlags: [DEFAULT_OPTIONS.extraFlags],
+    envText: [DEFAULT_OPTIONS.envText],
+    // Service unit (systemd run-as + restart policy)
+    user: [this.data.config?.user ?? ""],
+    group: [this.data.config?.group ?? ""],
+    restart: [this.data.config?.restart ?? "no"],
+  });
+
+  /** Options for the Restart= select. */
+  readonly restartOptions = SERVICE_RESTART_VALUES;
+
+  // ── GPU cards of this host (the launcher numbers them the way HIP does) ──
+
+  readonly availableGpus = toSignal(this.gpuService.fetchGpus().pipe(catchError(() => of<Gpu[]>([]))), {
+    initialValue: [],
+  });
+
+  /** "0 — RX 7900 XTX, 1 — …" for the tooltip of the card field. */
+  readonly gpuSummary = computed<string>(() =>
+    this.availableGpus()
+      .map((g) => `${g.gpuIndex} — ${g.name}`)
+      .join(", "),
+  );
+
+  /** Names the numbers the field expects, so nobody types a ROCmN label by habit. */
+  readonly gpuTooltip = computed<string>(() =>
+    this.gpuSummary()
+      ? `Physical cards the engine may use (--gpus): runtime device numbers separated by commas. This host: ${this.gpuSummary()}`
+      : "Physical cards the engine may use (--gpus): runtime device numbers separated by commas. Empty keeps the card list from the installed config",
+  );
+
+  /** Preset context sizes (raw token counts; maya has no per-slot multiplier). */
+  readonly ctxPresets = computed<{ label: string }[]>(() =>
+    CONTEXT_PRESETS.map((p) => ({ label: formatContextSize(p, 1) })),
+  );
+
+  // ── Paths reused from other configs ──
+
+  readonly existingConfigPaths = computed<string[]>(() => this.existingFlagValues("--config"));
+
+  /** Values one flag already has in the other configs. */
+  private existingFlagValues(flagName: string): string[] {
+    const all = this.data.allConfigs ?? [];
+    const currentName = this.data.config?.name ?? null;
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const cfg of all) {
+      if (cfg.name === currentName) continue;
+      const val = findFlag(cfg.flags ?? [], flagName);
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        result.push(val);
+      }
+    }
+    return result;
+  }
+
+  /** Normalize free-form ctxSize input on blur / Enter (parse → re-format for consistent display). */
+  onCtxSizeInput(): void {
+    const raw = ((this.form.get("ctxSize")?.value as string) ?? "").trim();
+    if (!raw) return;
+    const parsed = parseContextSize(raw);
+    this.form.get("ctxSize")?.setValue(parsed > 0 ? formatContextSize(parsed, 1) : "", { emitEvent: false });
+  }
+
+  /** Check whether a form control value differs from the launcher default. */
+  isControlChanged(controlName: string): boolean {
+    const val = this.form.get(controlName)?.value;
+    // ctxSize is stored as a formatted string; compare the parsed number with the default.
+    if (controlName === "ctxSize") {
+      return +parseContextSize(val as string) !== +parseContextSize(DEFAULT_OPTIONS.ctxSize);
+    }
+    return isChanged(controlName, val);
+  }
+
+  /** Check whether any of the given controls differs from default (for panel-level highlighting). */
+  isSectionChanged(...controlNames: string[]): boolean {
+    return controlNames.some((name) => this.isControlChanged(name));
+  }
+
+  // ── Conditional signals ──
+
+  /**
+   * Snapshot of the whole form. `computed()` only re-evaluates on a signal read, so the
+   * value signals below derive from this rather than `form.get(...).value` to update live.
+   */
+  private readonly formValue = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+
+  readonly visionValue = computed(() => (this.formValue()?.vision as string) ?? DEFAULT_OPTIONS.vision);
+  readonly kvStreamingValue = computed(() => (this.formValue()?.kvStreaming as string) ?? DEFAULT_OPTIONS.kvStreaming);
+  readonly hostValue = computed(() => (this.formValue()?.host as string) ?? DEFAULT_OPTIONS.host);
+
+  /** --vision off drops the vision block, which is 2,7 GB of VRAM on card 1. */
+  readonly isVisionOff = computed(() => this.visionValue() === "off");
+
+  /** With streaming off the whole latent KV cache (11,3 KB/token) has to live in VRAM. */
+  readonly isKvStreamingOff = computed(() => this.kvStreamingValue() === "off");
+
+  /** Anything but loopback puts the model on the network; run.sh wants a key with it. */
+  readonly isPublicHost = computed(() => {
+    const host = this.hostValue().trim();
+    return host.length > 0 && host !== "127.0.0.1" && host !== "localhost" && host !== "::1";
+  });
+
+  /**
+   * Which fields are locked, put on the controls because Angular ignores a `disabled`
+   * binding on an element carrying `formControlName`. The name stays editable: saving
+   * under a new name renames the service, `uniqueServiceName` rejects a name in use.
+   */
+  private readonly lockedFields = syncDisabledControls(this.form, () => ({
+    group: this.runAs.isGroupDisabled(),
+  }));
+
+  ngOnInit(): void {
+    void this.system.detectWindows();
+    this.form.controls.command.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((v) => this._commandValue.set(v!));
+
+    if (this.data.config) {
+      this.populateForm(this.data.config);
+    }
+
+    this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.cdr.markForCheck();
+    });
+  }
+
+  private populateForm(cfg: ServiceConfig): void {
+    const f = this.form.controls;
+    const flags = cfg.flags ?? [];
+
+    // Model & config
+    f.config.setValue(flagStr(flags, "--config", DEFAULT_OPTIONS.config));
+
+    // Layout & memory
+    f.gpus.setValue(flagStr(flags, "--gpus", DEFAULT_OPTIONS.gpus));
+    const ctx = flagNum(flags, "--ctx", 0);
+    f.ctxSize.setValue(ctx > 0 ? formatContextSize(ctx, 1) : "");
+    f.kvStreaming.setValue(flagStr(flags, "--kv-streaming", DEFAULT_OPTIONS.kvStreaming));
+    f.kvResident.setValue(flagRaw(flags, "--kv-resident"));
+    f.prefill.setValue(flagRaw(flags, "--prefill"));
+    f.expertCache.setValue(flagRaw(flags, "--expert-cache"));
+    f.vramReserveMib.setValue(flagRaw(flags, "--vram-reserve-mib"));
+    f.engineEnv.setValue(flagAll(flags, "--env").join("\n"));
+    f.parallel.setValue(flagRaw(flags, "--parallel"));
+
+    // Modes
+    f.vision.setValue(flagStr(flags, "--vision", DEFAULT_OPTIONS.vision));
+    f.ablation.setValue(flagStr(flags, "--ablation", DEFAULT_OPTIONS.ablation));
+    f.reasoningEffort.setValue(flagStr(flags, "--reasoning-effort", DEFAULT_OPTIONS.reasoningEffort));
+
+    // Server
+    f.port.setValue(flagNum(flags, "--port", DEFAULT_OPTIONS.port));
+    f.host.setValue(flagStr(flags, "--host", DEFAULT_OPTIONS.host));
+    f.log.setValue(flagStr(flags, "--log", DEFAULT_OPTIONS.log));
+
+    // Flags no field covers stay verbatim.
+    f.extraFlags.setValue(this.extractExtraFlags(flags).join("\n"));
+
+    if (cfg.environment) {
+      const envLines = Object.entries(cfg.environment)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n");
+      if (envLines) f.envText.setValue(envLines + "\n");
+    }
+
+    // Service unit (systemd run-as + restart policy)
+    f.user.setValue(cfg.user ?? "");
+    f.group.setValue(cfg.group ?? "");
+    f.restart.setValue(cfg.restart ?? "no");
+  }
+
+  /** Flag lines not covered by structured fields (kept verbatim, one per line). */
+  private extractExtraFlags(flags: string[]): string[] {
+    const result: string[] = [];
+    for (const entry of flags) {
+      const key = entry.split(/\s|=/)[0];
+      if (entry.startsWith("--") && !KNOWN_MAYA_FLAGS.has(key)) {
+        result.push(entry);
+      }
+    }
+    return result;
+  }
+
+  /** Free-form KEY=VALUE lines from a textarea; lines without a value are dropped. */
+  private parsePairs(text: string): string[] {
+    const result: string[] = [];
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const value = trimmed.slice(eqIdx + 1).trim();
+      if (key && value) result.push(`${key}=${value}`);
+    }
+    return result;
+  }
+
+  /** Environment variables for the service process (systemd Environment=). */
+  parseEnvironment(text: string): Record<string, string> {
+    const environment: Record<string, string> = {};
+    for (const pair of this.parsePairs(text)) {
+      const eqIdx = pair.indexOf("=");
+      environment[pair.slice(0, eqIdx)] = pair.slice(eqIdx + 1);
+    }
+    return environment;
+  }
+
+  /** Add `--flag value` only when the field differs from the launcher default. */
+  private addIf(flags: string[], flag: string, value: unknown, defaultVal: string | number): void {
+    const raw = normalize(value).trim();
+    if (raw && raw !== normalize(defaultVal)) flags.push(`${flag} ${raw}`);
+  }
+
+  /**
+   * Add a flag whose run.sh default lives in the installed config. Here 0 is a real value, so
+   * only an empty field emits nothing.
+   */
+  private addWhenSet(flags: string[], flag: string, value: unknown): void {
+    const raw = normalize(value).trim();
+    if (raw) flags.push(`${flag} ${raw}`);
+  }
+
+  /**
+   * Argument order mirrors run.sh `--help` (config → layout & memory → modes → server), so
+   * re-saving an existing config shuffles nothing.
+   */
+  buildFlags(): string[] {
+    const flags: string[] = [];
+    const c = this.form.controls;
+
+    // Model & config
+    this.addIf(flags, "--config", c.config.value, DEFAULT_OPTIONS.config);
+
+    // Layout & memory
+    this.addIf(flags, "--gpus", collapseList(c.gpus.value), DEFAULT_OPTIONS.gpus);
+    // A cleared context field means the installed config's value; 0 would be rejected by run.sh.
+    const ctxTokens = +parseContextSize(c.ctxSize.value ?? "");
+    if (ctxTokens > 0) flags.push(`--ctx ${ctxTokens}`);
+    this.addIf(flags, "--kv-streaming", c.kvStreaming.value, DEFAULT_OPTIONS.kvStreaming);
+    this.addWhenSet(flags, "--kv-resident", c.kvResident.value);
+    this.addWhenSet(flags, "--prefill", c.prefill.value);
+    this.addWhenSet(flags, "--expert-cache", c.expertCache.value);
+    this.addWhenSet(flags, "--vram-reserve-mib", c.vramReserveMib.value);
+    for (const pair of this.parsePairs(c.engineEnv.value as string)) flags.push(`--env ${pair}`);
+    this.addWhenSet(flags, "--parallel", c.parallel.value);
+
+    // Modes
+    this.addIf(flags, "--vision", c.vision.value, DEFAULT_OPTIONS.vision);
+    this.addIf(flags, "--ablation", c.ablation.value, DEFAULT_OPTIONS.ablation);
+    this.addIf(flags, "--reasoning-effort", c.reasoningEffort.value, DEFAULT_OPTIONS.reasoningEffort);
+
+    // Server
+    this.addIf(flags, "--port", c.port.value, DEFAULT_OPTIONS.port);
+    this.addIf(flags, "--host", c.host.value, DEFAULT_OPTIONS.host);
+    this.addIf(flags, "--log", c.log.value, DEFAULT_OPTIONS.log);
+
+    // Free-form arguments, verbatim
+    for (const line of (c.extraFlags.value as string).split("\n")) {
+      const trimmed = line.trim();
+      if (trimmed && trimmed.startsWith("--")) flags.push(trimmed);
+    }
+
+    return flags;
+  }
+
+  save(): void {
+    if (this.form.invalid) return;
+
+    const environment = this.parseEnvironment(this.form.controls.envText.value as string);
+    const cfg: ServiceConfig = {
+      name: this.form.controls.name.value!.trim(),
+      type: "maya" as ServiceType,
+      command: this.form.controls.command.value!.trim(),
+      flags: this.buildFlags(),
+      ...(Object.keys(environment).length ? { environment } : {}),
+    };
+
+    // Service unit run-as + restart policy (systemd User=/Group=/Restart=)
+    const user = ((this.form.controls.user.value as string) ?? "").trim();
+    const group = ((this.form.controls.group.value as string) ?? "").trim();
+    const restart = this.form.controls.restart.value as ServiceRestart;
+    if (user) cfg.user = user;
+    if (group) cfg.group = group;
+    if (restart && restart !== "no") cfg.restart = restart;
+
+    // Conf keys without a field in this dialog must survive a save.
+    if (this.data.config?.workingDirectory) cfg.workingDirectory = this.data.config.workingDirectory;
+    if (this.data.config?.stopCommand) cfg.stopCommand = this.data.config.stopCommand;
+
+    this.dialogRef.close(cfg);
+  }
+
+  cancel(): void {
+    this.dialogRef.close();
+  }
+}

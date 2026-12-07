@@ -1,0 +1,345 @@
+<h2 mat-dialog-title>
+  {{ isClone ? "Clone" : isEdit ? "Edit" : "Add" }} Maya (GLM) service
+</h2>
+
+<mat-dialog-content>
+  <form [formGroup]="form" class="maya-form">
+    <!-- Service identity -->
+    <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('name')">
+      <input matInput formControlName="name" placeholder="e.g. maya-glm5_3_flash-exl3-4gpu-512k" />
+      <mat-label>Service Name</mat-label>
+      @if (form.controls.name.errors?.["required"]) {
+        <mat-error>Required</mat-error>
+      } @else if (form.controls.name.errors?.["pattern"]) {
+        <mat-error>Starts with letter, alphanumeric + hyphens/underscores, max 128 chars</mat-error>
+      } @else if (form.controls.name.errors?.["nameTaken"]) {
+        <mat-error>Another service already uses this name</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('command')">
+      <input matInput formControlName="command" [matAutocomplete]="commandAuto" placeholder="/home/yar/MyDocs/AiChat/maya/run.sh" />
+      <mat-label>Command (Maya launcher)</mat-label>
+      @if (form.controls.command.errors?.["required"]) {
+        <mat-error>Required</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-autocomplete #commandAuto="matAutocomplete">
+      @for (ec of filteredCommands(); track ec.command) {
+        <mat-option [value]="ec.command">
+          <span class="auto-path">{{ ec.command }}</span>
+          <span class="auto-from">({{ ec.from }})</span>
+        </mat-option>
+      }
+    </mat-autocomplete>
+
+    <!-- ═══════════ Model & Config ═══════════ -->
+    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('config')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Model &amp; Config</mat-panel-title>
+        <mat-panel-description>Empty = the installed config next to run.sh</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <app-file-autocomplete
+        formControlName="config"
+        label="Installed engine config (--config)"
+        placeholder="maya-exl3-4.05bpw-hip.json"
+        fieldClass="full-width"
+        [existingPaths]="existingConfigPaths()"
+      />
+
+      <div class="hint">
+        <mat-icon>info</mat-icon>
+        <span>
+          run.sh never edits that JSON: it copies it to a temporary file and patches only the flags
+          below, so the settings <code>maya.py --setup</code> wrote stay intact. The interpreter
+          (<code>--python</code>) and the key file (<code>--keys-ini</code>) have no fields — the launcher
+          pins them to its own checkout; anything it was given stays in <em>Additional</em>.
+        </span>
+      </div>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Layout & Memory ═══════════ -->
+    <mat-expansion-panel
+      expanded
+      [class.has-changed]="isSectionChanged('gpus', 'ctxSize', 'kvStreaming', 'kvResident', 'prefill', 'expertCache', 'vramReserveMib', 'parallel', 'engineEnv')"
+    >
+      <mat-expansion-panel-header>
+        <mat-panel-title>Layout &amp; Memory</mat-panel-title>
+        <mat-panel-description>Empty fields keep the value from the installed config</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('gpus')">
+          <input matInput formControlName="gpus" type="text" placeholder="from the config" [matTooltip]="gpuTooltip()" />
+          <mat-label>Cards (--gpus)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('ctxSize')">
+          <input
+            matInput
+            formControlName="ctxSize"
+            type="text"
+            [matAutocomplete]="ctxAuto"
+            (blur)="onCtxSizeInput()"
+            (keyup.enter)="onCtxSizeInput()"
+            placeholder="e.g. 8K, 512K"
+            matTooltip="Context length (--ctx), written into the engine's --max-context. Empty keeps the config's value (32K as installed). The more context you ask for, the fewer experts stay in VRAM"
+          />
+          <mat-label>Context (--ctx)</mat-label>
+        </mat-form-field>
+        <mat-autocomplete #ctxAuto="matAutocomplete">
+          @for (p of ctxPresets(); track p.label) {
+            <mat-option [value]="p.label">{{ p.label }}</mat-option>
+          }
+        </mat-autocomplete>
+      </div>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('kvStreaming')">
+          <mat-select
+            formControlName="kvStreaming"
+            matTooltip="Keep the latent + rope KV in pinned RAM with a VRAM window (--kv-streaming). The installed config has it on; off puts the whole cache in VRAM. Default: the config's value"
+          >
+            @for (o of onOffOptions; track o) {
+              <mat-option [value]="o">{{ o === "" ? "config default (on)" : o }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>KV streaming (--kv-streaming)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('kvResident')">
+          <input matInput formControlName="kvResident" type="text" placeholder="not set" matTooltip="Size of the KV window kept in VRAM while streaming (--kv-resident). Empty leaves the engine's choice; 0 is a real value" />
+          <mat-label>KV window, MiB (--kv-resident)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('vramReserveMib')">
+          <input matInput formControlName="vramReserveMib" type="text" placeholder="from the config" matTooltip="VRAM left free per card (--vram-reserve-mib). The image encoder borrows 2,6–3,2 GB of the expert pool for a picture, which is why the installed config keeps ~3 GB free" />
+          <mat-label>VRAM reserve, MiB (--vram-reserve-mib)</mat-label>
+        </mat-form-field>
+      </div>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('prefill')">
+          <input matInput formControlName="prefill" type="text" placeholder="auto" matTooltip="Prompt-read chunk size (--prefill): auto or a token count. 32768 did not speed this rig up (366/421 against 520 tok/s), so auto is what the config ships with" />
+          <mat-label>Prefill chunk (--prefill)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('expertCache')">
+          <input matInput formControlName="expertCache" type="text" placeholder="auto" matTooltip="Expert cache in VRAM (--expert-cache): auto or a size. auto is what the config ships with" />
+          <mat-label>Expert cache (--expert-cache)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('parallel')">
+          <input matInput formControlName="parallel" type="text" placeholder="from the config" matTooltip="Simultaneous requests, 1-8 (--parallel). Empty keeps the config's value" />
+          <mat-label>Parallel requests (--parallel)</mat-label>
+        </mat-form-field>
+      </div>
+
+      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('engineEnv')">
+        <textarea
+          matInput
+          formControlName="engineEnv"
+          rows="3"
+          wrap="off"
+          class="flags-textarea"
+          placeholder="MAYA_GLM_RESERVE_MB=3072&#10;MAYA_GLM_RAM_HEADROOM_GB=16"
+          matTooltip="Engine settings passed as repeated --env KEY=VALUE (MAYA_GLM_* from the project's docs/SETTINGS.md). Each line overrides the same key from the installed config; a line without a value is dropped"
+        ></textarea>
+        <mat-label>Engine settings (--env KEY=VALUE, one per line)</mat-label>
+      </mat-form-field>
+
+      @if (isKvStreamingOff()) {
+        <div class="hint hint-warning" role="alert">
+          <mat-icon>info</mat-icon>
+          <span>
+            --kv-streaming off keeps the entire latent KV cache (11,3&nbsp;KB per token) in VRAM. At a large
+            context that is what pushes the experts out — leave it on unless you measured that it fits.
+          </span>
+        </div>
+      }
+
+      <div class="hint">
+        <mat-icon>info</mat-icon>
+        <span>
+          Measured 2026-12-06 at ctx 512K with the automatic expert cache: 2 cards 28,0 tok/s decode
+          (19,2 at 16K), 3 cards 40,4, 4 cards 53,6; prefill 537–877. The "two cards maximum on AMD"
+          from the project docs did not hold — 3 and 4 cards come up and scale.
+        </span>
+      </div>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Modes ═══════════ -->
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('vision', 'ablation', 'reasoningEffort')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Modes</mat-panel-title>
+        <mat-panel-description>Vision, refusal ablation, reasoning effort</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('vision')">
+          <mat-select
+            formControlName="vision"
+            matTooltip="Image encoder (--vision). The installed config has it on; off removes the vision block and frees 2,7 GB of VRAM on card 1. Default: the config's value"
+          >
+            @for (o of onOffOptions; track o) {
+              <mat-option [value]="o">{{ o === "" ? "config default (on)" : o }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>Vision (--vision)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('ablation')">
+          <mat-select
+            formControlName="ablation"
+            matTooltip="GLM refusal-direction ablation (--ablation), passed to maya.py rather than into the engine config. The installed config has it off. Default: the config's value"
+          >
+            @for (o of onOffOptions; track o) {
+              <mat-option [value]="o">{{ o === "" ? "config default (off)" : o }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>Ablation (--ablation)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('reasoningEffort')">
+          <mat-select
+            formControlName="reasoningEffort"
+            matTooltip="Default reasoning level (--reasoning-effort). The installed config ships max. A client request can still pick its own level. Default: the config's value"
+          >
+            @for (e of effortOptions; track e) {
+              <mat-option [value]="e">{{ e === "" ? "config default (max)" : e }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>Reasoning effort (--reasoning-effort)</mat-label>
+        </mat-form-field>
+      </div>
+
+      @if (isVisionOff()) {
+        <div class="hint">
+          <mat-icon>info</mat-icon>
+          <span>
+            --vision off removes the vision block from the temporary config, giving its 2,7&nbsp;GB on card 1
+            back to the model. The encoder cannot be pinned to its own card: the GLM engine answers
+            <code>--vision-gpu</code> with "unknown argument".
+          </span>
+        </div>
+      }
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Server ═══════════ -->
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('port', 'host', 'log')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Server</mat-panel-title>
+        <mat-panel-description>API and dashboard share one port; the key comes from the environment</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('port')">
+          <input matInput formControlName="port" type="number" matTooltip="API and dashboard port (--port). Default: 4239 — the same port the Strata services use, so they cannot run at once" />
+          <mat-label>Port</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('host')">
+          <input matInput formControlName="host" type="text" placeholder="127.0.0.1" matTooltip="Bind address (--host). Default: 127.0.0.1. 0.0.0.0 exposes the port to the network and is only acceptable together with an API key" />
+          <mat-label>Host (--host)</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('log')">
+          <input matInput formControlName="log" type="text" placeholder="maya-exl3-4.05bpw-hip.log" matTooltip="Engine log and per-response progress lines (--log). Empty keeps the log path from the installed config" />
+          <mat-label>Engine log (--log)</mat-label>
+        </mat-form-field>
+      </div>
+
+      @if (isPublicHost()) {
+        <div class="hint hint-warning" role="alert">
+          <mat-icon>warning</mat-icon>
+          <span>
+            <code>--host {{ hostValue() }}</code> puts the model on the network. run.sh takes the key from
+            the <code>API_KEY</code> variable or <code>../llama/keys.ini</code> — without one, anyone who
+            reaches this port uses the model for free.
+          </span>
+        </div>
+      }
+
+      <div class="hint">
+        <mat-icon>info</mat-icon>
+        <span>
+          The launcher keeps the key out of argv (it is world-readable through <code>ps</code>): set
+          <code>API_KEY</code> under Additional, or keep the default <code>../llama/keys.ini</code>.
+          Port 4239 is shared with the Strata services — move one of them off it before running both.
+        </span>
+      </div>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Additional ═══════════ -->
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('extraFlags', 'envText')">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Additional</mat-panel-title>
+        <mat-panel-description>Options this dialog has no field for</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('extraFlags')">
+        <textarea
+          matInput
+          formControlName="extraFlags"
+          rows="3"
+          wrap="off"
+          class="flags-textarea"
+          placeholder="--python /home/yar/MyDocs/AiChat/maya/.venv/bin/python"
+          matTooltip="Launcher arguments kept verbatim, one per line. Loaded from the existing config and written back untouched; the flags above belong to their fields and are ignored here"
+        ></textarea>
+        <mat-label>Other launcher arguments (one per line)</mat-label>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('envText')">
+        <textarea
+          matInput
+          formControlName="envText"
+          rows="3"
+          wrap="off"
+          class="env-textarea"
+          placeholder="API_KEY=sk-...&#10;ROCM_PATH=/opt/rocm-7.2.2"
+          matTooltip="Environment variables of the service process (KEY=VALUE, one per line). API_KEY overrides the keys file; these are not the engine's --env settings, which live above"
+        ></textarea>
+        <mat-label>Environment variables (KEY=VALUE, one per line)</mat-label>
+      </mat-form-field>
+    </mat-expansion-panel>
+
+    <!-- ═══════════ Service unit ═══════════ -->
+    <mat-expansion-panel>
+      <mat-expansion-panel-header>
+        <mat-panel-title>Service unit</mat-panel-title>
+        <mat-panel-description>systemd User / Group / Restart policy</mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-col">
+          <input matInput formControlName="user" placeholder="yar" [matTooltip]="runAs.userHint()" />
+          <mat-label>Run as user</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col">
+          <input matInput formControlName="group" placeholder="ai" [matTooltip]="runAs.groupHint()" />
+          <mat-label>Run as group</mat-label>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-col">
+          <mat-select formControlName="restart">
+            @for (r of restartOptions; track r) {
+              <mat-option [value]="r">{{ r === "no" ? "no (default)" : r }}</mat-option>
+            }
+          </mat-select>
+          <mat-label>Restart policy</mat-label>
+        </mat-form-field>
+      </div>
+    </mat-expansion-panel>
+  </form>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-stroked-button (click)="cancel()">Cancel</button>
+  <button mat-raised-button color="primary" (click)="save()" [disabled]="form.invalid">
+    {{ isEdit && !isClone ? "Save" : "Create" }}
+  </button>
+</mat-dialog-actions>

@@ -12,6 +12,7 @@ import { ServerIdentityInfo } from "../../models/gpu";
 import { LlamaServerDialogComponent } from "./llama-server-dialog/llama-server-dialog.component";
 import { StrataRdna3DialogComponent } from "./strata-rdna3-dialog/strata-rdna3-dialog.component";
 import { StrataDsv41DialogComponent } from "./strata-dsv41-dialog/strata-dsv41-dialog.component";
+import { MayaDialogComponent } from "./maya-dialog/maya-dialog.component";
 import { ServiceConfig, ServiceStatus } from "../../models/service";
 
 const STATUSES: ServiceStatus[] = [
@@ -283,8 +284,40 @@ describe("ServicesComponent", () => {
     );
   });
 
-  it("filters services by name (case-insensitive substring)", async () => {
+  it("opens the maya dialog for a maya config, not the generic one", async () => {
     await fixture.whenStable();
+    const maya: ServiceConfig = {
+      name: "maya-glm5_3_flash-exl3-4gpu-512k",
+      type: "maya",
+      command: "/home/yar/MyDocs/AiChat/maya/run.sh",
+      flags: ["--ctx 524288"],
+    };
+    const svc: ServiceWithConfig = {
+      name: maya.name,
+      running: false,
+      enabled: false,
+      installed: true,
+      config: maya,
+      hasConfig: true,
+    };
+
+    component.editService(svc);
+    expect(dialog.open).toHaveBeenCalledWith(
+      MayaDialogComponent,
+      expect.objectContaining({
+        data: expect.objectContaining({ config: maya, clone: false }),
+      }),
+    );
+
+    dialog.open.mockClear();
+    component.addService("maya");
+    expect(dialog.open).toHaveBeenCalledWith(
+      MayaDialogComponent,
+      expect.objectContaining({ data: expect.objectContaining({ config: null }) }),
+    );
+  });
+
+  it("filters services by name (case-insensitive substring)", async () => {    await fixture.whenStable();
     expect(component.filtered()).toHaveLength(2);
 
     component.filter.set("NGINX");

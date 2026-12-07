@@ -1,7 +1,15 @@
 /** Every type a config file may declare. */
-export const SERVICE_TYPES = ["generic", "llama-server", "vllm", "avalon", "strata-rdna3", "strata-dsv41"] as const;
+export const SERVICE_TYPES = [
+  "generic",
+  "llama-server",
+  "vllm",
+  "avalon",
+  "strata-rdna3",
+  "strata-dsv41",
+  "maya",
+] as const;
 
-/** Service type: generic (arbitrary), llama-server, vllm, avalon, strata-rdna3 or strata-dsv41 (structured configs). */
+/** Service type: generic (arbitrary), llama-server, vllm, avalon, strata-rdna3, strata-dsv41 or maya (structured configs). */
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
 /** Valid environment variable name (POSIX / systemd rule). */

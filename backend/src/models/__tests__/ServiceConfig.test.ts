@@ -84,6 +84,30 @@ unit.user=yar
     );
   });
 
+  it("recognises the maya type and writes it back", () => {
+    const cfg = parseConfigFile(
+      "maya-glm5_3_flash-exl3-4gpu-512k",
+      `type=maya
+command=/home/yar/MyDocs/AiChat/maya/run.sh
+unit.user=yar
+unit.cwd=/home/yar/MyDocs/AiChat/maya
+env.ROCM_PATH=/opt/rocm-7.2.2
+--gpus 0,1,2,3
+--ctx 524288
+--env MAYA_GLM_RESERVE_MB=3072
+`,
+    );
+
+    expect(cfg.type).toBe("maya");
+    expect(cfg.user).toBe("yar");
+    expect(cfg.workingDirectory).toBe("/home/yar/MyDocs/AiChat/maya");
+    expect(cfg.environment).toEqual({ ROCM_PATH: "/opt/rocm-7.2.2" });
+    expect(cfg.flags).toEqual(["--gpus 0,1,2,3", "--ctx 524288", "--env MAYA_GLM_RESERVE_MB=3072"]);
+    expect(serializeConfig(cfg)).toBe(
+      "type=maya\ncommand=/home/yar/MyDocs/AiChat/maya/run.sh\nunit.user=yar\nunit.cwd=/home/yar/MyDocs/AiChat/maya\nenv.ROCM_PATH=/opt/rocm-7.2.2\n--gpus 0,1,2,3\n--ctx 524288\n--env MAYA_GLM_RESERVE_MB=3072\n",
+    );
+  });
+
   it("drops an unknown type instead of guessing one", () => {
     const cfg = parseConfigFile("odd", `type=strata\ncommand=/bin/true\n`);
     expect(cfg.type).toBeUndefined();
