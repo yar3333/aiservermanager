@@ -18,7 +18,6 @@ import { buildRunAsLabels } from "../../../utils/run-as-fields";
 import { syncDisabledControls } from "../../../utils/disabled-controls";
 import { uniqueServiceName } from "../../../utils/service-name";
 import { findFlag } from "../llama-server-dialog/flag-parsing";
-import { FileAutocompleteComponent } from "../../shared/file-autocomplete/file-autocomplete.component";
 import { parseContextSize, formatContextSize, CONTEXT_PRESETS } from "../../../utils/context-size";
 import { of, catchError } from "rxjs";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
@@ -38,12 +37,11 @@ export interface MayaDialogData {
  * below is "" — an empty field emits nothing and the installed config keeps deciding. The two
  * exceptions are the launcher's own hard defaults, `--port 4239` and `--host 127.0.0.1`.
  *
- * `--python` and `--keys-ini` have no fields on purpose: run.sh pins them to this checkout and
- * the API key is fed through the environment instead. They survive a save verbatim.
+ * `--python`, `--keys-ini`, `--config`, `--env` and `--log` have no fields on purpose: run.sh
+ * pins them to this checkout and the API key is fed through the environment instead. They
+ * survive a save verbatim through the Other launcher arguments field.
  */
 const DEFAULT_OPTIONS = {
-  // Model & config
-  config: "",
   // Layout & memory
   gpus: "",
   ctxSize: "",
@@ -52,7 +50,6 @@ const DEFAULT_OPTIONS = {
   prefill: "",
   expertCache: "",
   vramReserveMib: "",
-  engineEnv: "",
   parallel: "",
   // Modes
   vision: "",
@@ -61,7 +58,6 @@ const DEFAULT_OPTIONS = {
   // Server
   port: 4239,
   host: "127.0.0.1",
-  log: "",
   // Free-form
   extraFlags: "",
   envText: "",
@@ -75,7 +71,6 @@ const EFFORT_OPTIONS = ["", "none", "low", "high", "max"];
 
 /** Flags the structured fields own; anything else stays verbatim in the extra-flags field. */
 const KNOWN_MAYA_FLAGS = new Set([
-  "--config",
   "--gpus",
   "--ctx",
   "--kv-streaming",
@@ -83,14 +78,12 @@ const KNOWN_MAYA_FLAGS = new Set([
   "--prefill",
   "--expert-cache",
   "--vram-reserve-mib",
-  "--env",
   "--parallel",
   "--vision",
   "--ablation",
   "--reasoning-effort",
   "--port",
   "--host",
-  "--log",
 ]);
 
 const NAME_REGEX = "^[a-zA-Z][a-zA-Z0-9_-]{0,127}$";
@@ -138,18 +131,6 @@ function flagRaw(flags: string[], name: string): string {
   return findFlag(flags, name) ?? "";
 }
 
-/** Every value of a repeatable flag, in the order the config lists them. */
-function flagAll(flags: string[], name: string): string[] {
-  const result: string[] = [];
-  for (const entry of flags) {
-    const key = entry.split(/\s|=/)[0];
-    if (key !== name) continue;
-    const rest = entry.slice(key.length).replace(/^[=\s]+/, "").trim();
-    if (rest) result.push(rest);
-  }
-  return result;
-}
-
 @Component({
   selector: "app-maya-dialog",
   standalone: true,
@@ -166,7 +147,6 @@ function flagAll(flags: string[], name: string): string[] {
     MatIconModule,
     MatSelectModule,
     MatTooltipModule,
-    FileAutocompleteComponent,
   ],
   templateUrl: "./maya-dialog.component.html",
   styleUrls: ["./maya-dialog.component.scss"],
@@ -229,8 +209,6 @@ export class MayaDialogComponent implements OnInit {
       },
     ],
     command: [this.data.config?.command ?? "", Validators.required],
-    // Model & config
-    config: [DEFAULT_OPTIONS.config],
     // Layout & memory
     gpus: [DEFAULT_OPTIONS.gpus],
     ctxSize: [DEFAULT_OPTIONS.ctxSize],
@@ -239,7 +217,6 @@ export class MayaDialogComponent implements OnInit {
     prefill: [DEFAULT_OPTIONS.prefill],
     expertCache: [DEFAULT_OPTIONS.expertCache],
     vramReserveMib: [DEFAULT_OPTIONS.vramReserveMib],
-    engineEnv: [DEFAULT_OPTIONS.engineEnv],
     parallel: [DEFAULT_OPTIONS.parallel],
     // Modes
     vision: [DEFAULT_OPTIONS.vision],
@@ -248,7 +225,6 @@ export class MayaDialogComponent implements OnInit {
     // Server
     port: [DEFAULT_OPTIONS.port],
     host: [DEFAULT_OPTIONS.host],
-    log: [DEFAULT_OPTIONS.log],
     // Free-form
     extraFlags: [DEFAULT_OPTIONS.extraFlags],
     envText: [DEFAULT_OPTIONS.envText],
@@ -287,25 +263,6 @@ export class MayaDialogComponent implements OnInit {
   );
 
   // ── Paths reused from other configs ──
-
-  readonly existingConfigPaths = computed<string[]>(() => this.existingFlagValues("--config"));
-
-  /** Values one flag already has in the other configs. */
-  private existingFlagValues(flagName: string): string[] {
-    const all = this.data.allConfigs ?? [];
-    const currentName = this.data.config?.name ?? null;
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const cfg of all) {
-      if (cfg.name === currentName) continue;
-      const val = findFlag(cfg.flags ?? [], flagName);
-      if (val && !seen.has(val)) {
-        seen.add(val);
-        result.push(val);
-      }
-    }
-    return result;
-  }
 
   /** Normalize free-form ctxSize input on blur / Enter (parse → re-format for consistent display). */
   onCtxSizeInput(): void {
@@ -382,9 +339,6 @@ export class MayaDialogComponent implements OnInit {
     const f = this.form.controls;
     const flags = cfg.flags ?? [];
 
-    // Model & config
-    f.config.setValue(flagStr(flags, "--config", DEFAULT_OPTIONS.config));
-
     // Layout & memory
     f.gpus.setValue(flagStr(flags, "--gpus", DEFAULT_OPTIONS.gpus));
     const ctx = flagNum(flags, "--ctx", 0);
@@ -394,7 +348,6 @@ export class MayaDialogComponent implements OnInit {
     f.prefill.setValue(flagRaw(flags, "--prefill"));
     f.expertCache.setValue(flagRaw(flags, "--expert-cache"));
     f.vramReserveMib.setValue(flagRaw(flags, "--vram-reserve-mib"));
-    f.engineEnv.setValue(flagAll(flags, "--env").join("\n"));
     f.parallel.setValue(flagRaw(flags, "--parallel"));
 
     // Modes
@@ -405,7 +358,6 @@ export class MayaDialogComponent implements OnInit {
     // Server
     f.port.setValue(flagNum(flags, "--port", DEFAULT_OPTIONS.port));
     f.host.setValue(flagStr(flags, "--host", DEFAULT_OPTIONS.host));
-    f.log.setValue(flagStr(flags, "--log", DEFAULT_OPTIONS.log));
 
     // Flags no field covers stay verbatim.
     f.extraFlags.setValue(this.extractExtraFlags(flags).join("\n"));
@@ -483,9 +435,6 @@ export class MayaDialogComponent implements OnInit {
     const flags: string[] = [];
     const c = this.form.controls;
 
-    // Model & config
-    this.addIf(flags, "--config", c.config.value, DEFAULT_OPTIONS.config);
-
     // Layout & memory
     this.addIf(flags, "--gpus", collapseList(c.gpus.value), DEFAULT_OPTIONS.gpus);
     // A cleared context field means the installed config's value; 0 would be rejected by run.sh.
@@ -496,7 +445,6 @@ export class MayaDialogComponent implements OnInit {
     this.addWhenSet(flags, "--prefill", c.prefill.value);
     this.addWhenSet(flags, "--expert-cache", c.expertCache.value);
     this.addWhenSet(flags, "--vram-reserve-mib", c.vramReserveMib.value);
-    for (const pair of this.parsePairs(c.engineEnv.value as string)) flags.push(`--env ${pair}`);
     this.addWhenSet(flags, "--parallel", c.parallel.value);
 
     // Modes
@@ -507,9 +455,8 @@ export class MayaDialogComponent implements OnInit {
     // Server
     this.addIf(flags, "--port", c.port.value, DEFAULT_OPTIONS.port);
     this.addIf(flags, "--host", c.host.value, DEFAULT_OPTIONS.host);
-    this.addIf(flags, "--log", c.log.value, DEFAULT_OPTIONS.log);
 
-    // Free-form arguments, verbatim
+    // Free-form arguments, verbatim (--config, --env and --log survive through here)
     for (const line of (c.extraFlags.value as string).split("\n")) {
       const trimmed = line.trim();
       if (trimmed && trimmed.startsWith("--")) flags.push(trimmed);

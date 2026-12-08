@@ -34,36 +34,10 @@
       }
     </mat-autocomplete>
 
-    <!-- ═══════════ Model & Config ═══════════ -->
-    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('config')">
-      <mat-expansion-panel-header>
-        <mat-panel-title>Model &amp; Config</mat-panel-title>
-        <mat-panel-description>Empty = the installed config next to run.sh</mat-panel-description>
-      </mat-expansion-panel-header>
-
-      <app-file-autocomplete
-        formControlName="config"
-        label="Installed engine config (--config)"
-        placeholder="maya-exl3-4.05bpw-hip.json"
-        fieldClass="full-width"
-        [existingPaths]="existingConfigPaths()"
-      />
-
-      <div class="hint">
-        <mat-icon>info</mat-icon>
-        <span>
-          run.sh never edits that JSON: it copies it to a temporary file and patches only the flags
-          below, so the settings <code>maya.py --setup</code> wrote stay intact. The interpreter
-          (<code>--python</code>) and the key file (<code>--keys-ini</code>) have no fields — the launcher
-          pins them to its own checkout; anything it was given stays in <em>Additional</em>.
-        </span>
-      </div>
-    </mat-expansion-panel>
-
     <!-- ═══════════ Layout & Memory ═══════════ -->
     <mat-expansion-panel
       expanded
-      [class.has-changed]="isSectionChanged('gpus', 'ctxSize', 'kvStreaming', 'kvResident', 'prefill', 'expertCache', 'vramReserveMib', 'parallel', 'engineEnv')"
+      [class.has-changed]="isSectionChanged('gpus', 'ctxSize', 'kvStreaming', 'kvResident', 'prefill', 'expertCache', 'vramReserveMib', 'parallel')"
     >
       <mat-expansion-panel-header>
         <mat-panel-title>Layout &amp; Memory</mat-panel-title>
@@ -136,19 +110,6 @@
           <mat-label>Parallel requests (--parallel)</mat-label>
         </mat-form-field>
       </div>
-
-      <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('engineEnv')">
-        <textarea
-          matInput
-          formControlName="engineEnv"
-          rows="3"
-          wrap="off"
-          class="flags-textarea"
-          placeholder="MAYA_GLM_RESERVE_MB=3072&#10;MAYA_GLM_RAM_HEADROOM_GB=16"
-          matTooltip="Engine settings passed as repeated --env KEY=VALUE (MAYA_GLM_* from the project's docs/SETTINGS.md). Each line overrides the same key from the installed config; a line without a value is dropped"
-        ></textarea>
-        <mat-label>Engine settings (--env KEY=VALUE, one per line)</mat-label>
-      </mat-form-field>
 
       @if (isKvStreamingOff()) {
         <div class="hint hint-warning" role="alert">
@@ -228,7 +189,7 @@
     </mat-expansion-panel>
 
     <!-- ═══════════ Server ═══════════ -->
-    <mat-expansion-panel [class.has-changed]="isSectionChanged('port', 'host', 'log')">
+    <mat-expansion-panel [class.has-changed]="isSectionChanged('port', 'host')">
       <mat-expansion-panel-header>
         <mat-panel-title>Server</mat-panel-title>
         <mat-panel-description>API and dashboard share one port; the key comes from the environment</mat-panel-description>
@@ -243,11 +204,6 @@
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('host')">
           <input matInput formControlName="host" type="text" placeholder="127.0.0.1" matTooltip="Bind address (--host). Default: 127.0.0.1. 0.0.0.0 exposes the port to the network and is only acceptable together with an API key" />
           <mat-label>Host (--host)</mat-label>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('log')">
-          <input matInput formControlName="log" type="text" placeholder="maya-exl3-4.05bpw-hip.log" matTooltip="Engine log and per-response progress lines (--log). Empty keeps the log path from the installed config" />
-          <mat-label>Engine log (--log)</mat-label>
         </mat-form-field>
       </div>
 
@@ -300,7 +256,7 @@
           wrap="off"
           class="env-textarea"
           placeholder="API_KEY=sk-...&#10;ROCM_PATH=/opt/rocm-7.2.2"
-          matTooltip="Environment variables of the service process (KEY=VALUE, one per line). API_KEY overrides the keys file; these are not the engine's --env settings, which live above"
+          matTooltip="Environment variables of the service process (KEY=VALUE, one per line). API_KEY overrides the keys file; these are not the engine's --env settings, which belong to Other launcher arguments above"
         ></textarea>
         <mat-label>Environment variables (KEY=VALUE, one per line)</mat-label>
       </mat-form-field>

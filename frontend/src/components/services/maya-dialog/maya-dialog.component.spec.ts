@@ -104,16 +104,13 @@ describe("MayaDialogComponent", () => {
     expect(f.vramReserveMib.value).toBe("1024");
     expect(f.port.value).toBe(4239);
     // untouched: run.sh reads these from maya-exl3-4.05bpw-hip.json
-    expect(f.config.value).toBe("");
     expect(f.prefill.value).toBe("");
     expect(f.expertCache.value).toBe("");
     expect(f.parallel.value).toBe("");
-    expect(f.engineEnv.value).toBe("");
     expect(f.vision.value).toBe("");
     expect(f.ablation.value).toBe("");
     expect(f.reasoningEffort.value).toBe("");
     expect(f.host.value).toBe("127.0.0.1");
-    expect(f.log.value).toBe("");
     expect(f.envText.value).toBe("ROCM_PATH=/opt/rocm-7.2.2\n");
     expect(f.user.value).toBe("yar");
   });
@@ -164,20 +161,24 @@ describe("MayaDialogComponent", () => {
     ]);
   });
 
-  it("writes each engine setting back as its own --env flag", () => {
+  it("keeps the engine --env settings verbatim, with no field to edit them", () => {
     create({
       name: "maya-tuned",
       type: "maya",
       command: RUN_MAYA,
       flags: ["--env MAYA_GLM_RESERVE_MB=3072", "--env MAYA_GLM_RAM_HEADROOM_GB=16", "--ctx 131072"],
     });
-    expect(component.form.controls.engineEnv.value).toBe(
-      "MAYA_GLM_RESERVE_MB=3072\nMAYA_GLM_RAM_HEADROOM_GB=16",
+    // No engineEnv field: --env belongs to the other-launcher-arguments list now.
+    expect(component.form.controls.extraFlags.value).toBe(
+      "--env MAYA_GLM_RESERVE_MB=3072\n--env MAYA_GLM_RAM_HEADROOM_GB=16",
     );
 
-    component.form.controls.engineEnv.setValue("MAYA_GLM_RESERVE_MB=4096\n# tuned later\nKEYWITHOUTVALUE\n");
     component.save();
-    expect(lastSaved().flags).toEqual(["--ctx 131072", "--env MAYA_GLM_RESERVE_MB=4096"]);
+    expect(lastSaved().flags).toEqual([
+      "--ctx 131072",
+      "--env MAYA_GLM_RESERVE_MB=3072",
+      "--env MAYA_GLM_RAM_HEADROOM_GB=16",
+    ]);
   });
 
   it("keeps launcher arguments it has no field for, verbatim", () => {
@@ -267,11 +268,11 @@ describe("MayaDialogComponent", () => {
     component.form.controls.envText.setValue("API_KEY=sk-y\n# note\nBROKEN\n");
     component.save();
     expect(saved().environment).toEqual({ API_KEY: "sk-y" });
-    // The engine settings are a separate field and survive the save.
+    // The engine --env settings are not environment variables; they survive via the launcher-args list.
     expect(saved().flags).toEqual(["--env MAYA_GLM_RESERVE_MB=3072"]);
   });
 
-  it("offers the runtime card numbers of this host and the configs other services use", () => {
+  it("offers the runtime card numbers of this host", () => {
     create(
       null,
       [
@@ -280,7 +281,6 @@ describe("MayaDialogComponent", () => {
       ],
     );
     expect(component.gpuSummary()).toContain("0 — Radeon RX 7900 XTX");
-    expect(component.existingConfigPaths()).toEqual([CONFIG_JSON]);
   });
 
   it("preserves workingDirectory and stopCommand, which have no field here", () => {
