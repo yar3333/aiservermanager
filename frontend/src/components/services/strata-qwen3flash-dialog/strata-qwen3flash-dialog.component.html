@@ -1,5 +1,5 @@
 <h2 mat-dialog-title>
-  {{ isClone ? "Clone" : isEdit ? "Edit" : "Add" }} Strata (rdna3) service
+  {{ isClone ? "Clone" : isEdit ? "Edit" : "Add" }} Strata (qwen3.8 flash) service
 </h2>
 
 <mat-dialog-content>
@@ -18,8 +18,8 @@
     </mat-form-field>
 
     <mat-form-field appearance="outline" class="full-width" [class.changed]="isControlChanged('command')">
-      <input matInput formControlName="command" [matAutocomplete]="commandAuto" placeholder="/path/to/strata-rdna3/run.sh" />
-      <mat-label>Command (Strata rdna3 launcher)</mat-label>
+      <input matInput formControlName="command" [matAutocomplete]="commandAuto" placeholder="/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen3flash.sh" />
+      <mat-label>Command (Strata Qwen3.8 flash launcher)</mat-label>
       @if (form.controls.command.errors?.["required"]) {
         <mat-error>Required</mat-error>
       }
@@ -38,7 +38,7 @@
     <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('model', 'pack', 'mmproj', 'dataDir', 'rocm', 'keysIni')">
       <mat-expansion-panel-header>
         <mat-panel-title>Model &amp; Pack</mat-panel-title>
-        <mat-panel-description>Empty = the path built into run.sh</mat-panel-description>
+        <mat-panel-description>Empty = the path built into run-qwen3flash.sh</mat-panel-description>
       </mat-expansion-panel-header>
 
       <app-file-autocomplete
@@ -60,7 +60,7 @@
       <div class="hint">
         <mat-icon>info</mat-icon>
         <span>
-          The pack is a directory holding index.txt, built by the fork's iq_pack.py — run.sh
+          The pack is a directory holding index.txt, built by the fork's iq_pack.py — run-qwen3flash.sh
           refuses to start without it.
         </span>
       </div>
@@ -303,7 +303,7 @@
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('reasoningEffort')">
           <mat-select
             formControlName="reasoningEffort"
-            matTooltip="Default reasoning level (--reasoning-effort). A request carrying its own reasoning_effort still wins. run.sh applies this only in toolcall mode, so the field is locked while tool calling is off. Default: medium"
+            matTooltip="Default reasoning level (--reasoning-effort). A request carrying its own reasoning_effort still wins. run-qwen3flash.sh applies this only in toolcall mode, so the field is locked while tool calling is off. Default: medium"
           >
             @for (e of reasoningEfforts; track e) {
               <mat-option [value]="e">{{ e }}</mat-option>
@@ -329,7 +329,7 @@
     <mat-expansion-panel [class.has-changed]="isSectionChanged('port')">
       <mat-expansion-panel-header>
         <mat-panel-title>Server</mat-panel-title>
-        <mat-panel-description>run.sh binds 127.0.0.1; the key comes from the environment</mat-panel-description>
+        <mat-panel-description>run-qwen3flash.sh binds 127.0.0.1; the key comes from the environment</mat-panel-description>
       </mat-expansion-panel-header>
 
       <div class="form-row">

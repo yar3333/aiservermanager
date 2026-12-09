@@ -10,8 +10,9 @@ import { SystemService } from "../../services/system.service";
 import { AccountPasswordService } from "../../services/account-password.service";
 import { ServerIdentityInfo } from "../../models/gpu";
 import { LlamaServerDialogComponent } from "./llama-server-dialog/llama-server-dialog.component";
-import { StrataRdna3DialogComponent } from "./strata-rdna3-dialog/strata-rdna3-dialog.component";
+import { StrataQwen3flashDialogComponent } from "./strata-qwen3flash-dialog/strata-qwen3flash-dialog.component";
 import { StrataDsv41DialogComponent } from "./strata-dsv41-dialog/strata-dsv41-dialog.component";
+import { StrataQwen4a3bDialogComponent } from "./strata-qwen4a3b-dialog/strata-qwen4a3b-dialog.component";
 import { MayaDialogComponent } from "./maya-dialog/maya-dialog.component";
 import { ServiceConfig, ServiceStatus } from "../../models/service";
 
@@ -218,12 +219,12 @@ describe("ServicesComponent", () => {
     );
   });
 
-  it("opens the strata-rdna3 dialog for a strata config, not the generic one", async () => {
+  it("opens the strata-qwen3flash dialog for a strata config, not the generic one", async () => {
     await fixture.whenStable();
     const strata: ServiceConfig = {
       name: "strata-qwen3_8_flash-q8-3gpu-256k",
-      type: "strata-rdna3",
-      command: "/home/yar/MyDocs/AiChat/strata-rdna3/run.sh",
+      type: "strata-qwen3flash",
+      command: "/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen3flash.sh",
       flags: ["--mtp off"],
     };
     const svc: ServiceWithConfig = {
@@ -237,16 +238,16 @@ describe("ServicesComponent", () => {
 
     component.editService(svc);
     expect(dialog.open).toHaveBeenCalledWith(
-      StrataRdna3DialogComponent,
+      StrataQwen3flashDialogComponent,
       expect.objectContaining({
         data: expect.objectContaining({ config: strata, clone: false }),
       }),
     );
 
     dialog.open.mockClear();
-    component.addService("strata-rdna3");
+    component.addService("strata-qwen3flash");
     expect(dialog.open).toHaveBeenCalledWith(
-      StrataRdna3DialogComponent,
+      StrataQwen3flashDialogComponent,
       expect.objectContaining({ data: expect.objectContaining({ config: null }) }),
     );
   });
@@ -280,6 +281,39 @@ describe("ServicesComponent", () => {
     component.addService("strata-dsv41");
     expect(dialog.open).toHaveBeenCalledWith(
       StrataDsv41DialogComponent,
+      expect.objectContaining({ data: expect.objectContaining({ config: null }) }),
+    );
+  });
+
+  it("opens the strata-qwen4a3b dialog for a qwen4a3b config, not the generic one", async () => {
+    await fixture.whenStable();
+    const qwen4a3b: ServiceConfig = {
+      name: "strata-qwen4a3b-2tp",
+      type: "strata-qwen4a3b",
+      command: "/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen4a3b.sh",
+      flags: ["--tp 2"],
+    };
+    const svc: ServiceWithConfig = {
+      name: qwen4a3b.name,
+      running: false,
+      enabled: false,
+      installed: true,
+      config: qwen4a3b,
+      hasConfig: true,
+    };
+
+    component.editService(svc);
+    expect(dialog.open).toHaveBeenCalledWith(
+      StrataQwen4a3bDialogComponent,
+      expect.objectContaining({
+        data: expect.objectContaining({ config: qwen4a3b, clone: false }),
+      }),
+    );
+
+    dialog.open.mockClear();
+    component.addService("strata-qwen4a3b");
+    expect(dialog.open).toHaveBeenCalledWith(
+      StrataQwen4a3bDialogComponent,
       expect.objectContaining({ data: expect.objectContaining({ config: null }) }),
     );
   });

@@ -2,14 +2,14 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { signal, WritableSignal } from "@angular/core";
 import { MatDialogRef, MAT_DIALOG_DATA } from "@angular/material/dialog";
 import { of } from "rxjs";
-import { StrataRdna3DialogComponent, StrataRdna3DialogData } from "./strata-rdna3-dialog.component";
+import { StrataQwen3flashDialogComponent, StrataQwen3flashDialogData } from "./strata-qwen3flash-dialog.component";
 import { ServiceConfig } from "../../../models/service";
 import { ServiceService } from "../../../services/service.service";
 import { SystemService } from "../../../services/system.service";
 import { GpuService } from "../../../services/gpu.service";
 import { Gpu } from "../../../models/gpu";
 
-const RUN_SH = "/home/yar/MyDocs/AiChat/strata-rdna3/run.sh";
+const RUN_SH = "/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen3flash.sh";
 const MODEL =
   "/home/yar/.cache/huggingface/hub/models--unsloth--Qwen3.8-Flash-Next-GGUF/snapshots/766911a6b7369840a91dbcd95f9f997acaab6cd6/Q8_0/Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf";
 const PACK = "/home/yar/.lmstudio/packs/unsloth-ud-q8_0";
@@ -18,7 +18,7 @@ const MMPROJ = "/home/yar/.lmstudio/models/mmproj-Qwen3.8-Flash-Next-BF16.gguf";
 /** Mirrors ~/.config/aiservermanager/services/strata-qwen3_8_flash-q8-3gpu-256k.conf. */
 const TWO_CARD_CONFIG: ServiceConfig = {
   name: "strata-qwen3_8_flash-q8-3gpu-256k",
-  type: "strata-rdna3",
+  type: "strata-qwen3flash",
   command: RUN_SH,
   flags: [
     `--model ${MODEL}`,
@@ -38,7 +38,7 @@ const TWO_CARD_CONFIG: ServiceConfig = {
 /** Mirrors strata-qwen3_8_flash-q8-4gpu-256k.conf: layer split over four cards. */
 const FOUR_CARD_CONFIG: ServiceConfig = {
   name: "strata-qwen3_8_flash-q8-4gpu-256k",
-  type: "strata-rdna3",
+  type: "strata-qwen3flash",
   command: RUN_SH,
   flags: [
     `--model ${MODEL}`,
@@ -66,9 +66,9 @@ const GPUS: Gpu[] = [
   { index: 3, vendor: "AMD", brand: "MSI", name: "Radeon RX 7900 XTX", gpuIndex: 3, vramTotal: 24, pciBusId: "06:00.0" },
 ];
 
-describe("StrataRdna3DialogComponent", () => {
-  let fixture: ComponentFixture<StrataRdna3DialogComponent>;
-  let component: StrataRdna3DialogComponent;
+describe("StrataQwen3flashDialogComponent", () => {
+  let fixture: ComponentFixture<StrataQwen3flashDialogComponent>;
+  let component: StrataQwen3flashDialogComponent;
   let dialogRef: { close: jest.Mock };
   let backendWindows: WritableSignal<boolean>;
 
@@ -81,9 +81,9 @@ describe("StrataRdna3DialogComponent", () => {
   ) {
     dialogRef = { close: jest.fn() };
     backendWindows = signal(false);
-    const data: StrataRdna3DialogData = { config, allConfigs, clone };
+    const data: StrataQwen3flashDialogData = { config, allConfigs, clone };
     TestBed.configureTestingModule({
-      imports: [StrataRdna3DialogComponent],
+      imports: [StrataQwen3flashDialogComponent],
       providers: [
         { provide: MatDialogRef, useValue: dialogRef },
         { provide: MAT_DIALOG_DATA, useValue: data },
@@ -101,7 +101,7 @@ describe("StrataRdna3DialogComponent", () => {
         },
       ],
     });
-    fixture = TestBed.createComponent(StrataRdna3DialogComponent);
+    fixture = TestBed.createComponent(StrataQwen3flashDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   }
@@ -137,7 +137,7 @@ describe("StrataRdna3DialogComponent", () => {
     expect(f.vision.value).toBe("on");
     expect(f.visionDev.value).toBe(2);
     expect(f.toolcall.value).toBe("on");
-    // untouched: run.sh defaults
+    // untouched: run-qwen3flash.sh defaults
     expect(f.gpus.value).toBe("0,1");
     expect(f.tp.value).toBe("2");
     expect(f.layerSplit.value).toBe("auto");
@@ -155,16 +155,16 @@ describe("StrataRdna3DialogComponent", () => {
   it("round-trips the two-card config flag for flag, in the order the conf already has", () => {
     create(TWO_CARD_CONFIG);
     component.save();
-    expect(saved().type).toBe("strata-rdna3");
+    expect(saved().type).toBe("strata-qwen3flash");
     expect(saved().command).toBe(RUN_SH);
     expect(saved().flags).toEqual(TWO_CARD_CONFIG.flags);
     expect(saved().user).toBe("yar");
   });
 
-  it("keeps the four-card layout but drops the two flags that repeat a run.sh default", () => {
+  it("keeps the four-card layout but drops the two flags that repeat a run-qwen3flash.sh default", () => {
     create(FOUR_CARD_CONFIG);
     component.save();
-    // --mtp on and --vision-dev 3 are what run.sh does anyway, so they are not re-emitted.
+    // --mtp on and --vision-dev 3 are what run-qwen3flash.sh does anyway, so they are not re-emitted.
     expect(saved().flags).toEqual([
       `--model ${MODEL}`,
       `--pack ${PACK}`,
@@ -200,7 +200,7 @@ describe("StrataRdna3DialogComponent", () => {
     expect(saved().flags).toEqual(["--mtp off"]);
   });
 
-  it("emits a 0 for the fields whose run.sh default means the fork config pair", () => {
+  it("emits a 0 for the fields whose run-qwen3flash.sh default means the fork config pair", () => {
     create(TWO_CARD_CONFIG);
     component.form.controls.kvResident.setValue("0");
     component.form.controls.vramReserveMib.setValue("1024");
@@ -229,7 +229,7 @@ describe("StrataRdna3DialogComponent", () => {
     expect(lastSaved().flags).not.toContain("--vision off");
   });
 
-  it("keeps the reasoning fields for the toolcall branch run.sh reads them in", () => {
+  it("keeps the reasoning fields for the toolcall branch run-qwen3flash.sh reads them in", () => {
     create(TWO_CARD_CONFIG);
     component.form.controls.reasoningEffort.setValue("low");
     component.form.controls.reasoningBudget.setValue("2048");
@@ -261,7 +261,7 @@ describe("StrataRdna3DialogComponent", () => {
   it("keeps launcher arguments it has no field for, verbatim", () => {
     create({
       name: "a",
-      type: "strata-rdna3",
+      type: "strata-qwen3flash",
       command: RUN_SH,
       flags: ["--model", MODEL, "--some-future-flag 3", "--another one"],
     });
@@ -322,7 +322,7 @@ describe("StrataRdna3DialogComponent", () => {
   it("hands the API key and friends to the environment textarea", () => {
     create({
       name: "a",
-      type: "strata-rdna3",
+      type: "strata-qwen3flash",
       command: RUN_SH,
       flags: [],
       environment: { API_KEY: "sk-x", PATH: "/opt/rocm-7.2.2/bin" },

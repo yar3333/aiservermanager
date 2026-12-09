@@ -12,14 +12,15 @@ export interface ServiceStatus {
 /** Actions the client can perform. */
 export type ServiceAction = "start" | "stop" | "enable" | "disable";
 
-/** Service type: generic (arbitrary), llama-server, vllm, avalon, strata-rdna3, strata-dsv41 or maya (structured configs). */
+/** Service type: generic (arbitrary), llama-server, vllm, avalon, strata-qwen3flash, strata-dsv41, strata-qwen4a3b or maya (structured configs). */
 export type ServiceType =
   | "generic"
   | "llama-server"
   | "vllm"
   | "avalon"
-  | "strata-rdna3"
+  | "strata-qwen3flash"
   | "strata-dsv41"
+  | "strata-qwen4a3b"
   | "maya";
 
 /** Supported systemd Restart= values. */

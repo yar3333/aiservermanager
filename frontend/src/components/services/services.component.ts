@@ -20,8 +20,9 @@ import { AccountPasswordService } from "../../services/account-password.service"
 import { LlamaServerDialogComponent, LlamaServerDialogData } from "./llama-server-dialog/llama-server-dialog.component";
 import { VllmDialogComponent, VllmDialogData } from "./vllm-dialog/vllm-dialog.component";
 import { AvalonDialogComponent, AvalonDialogData } from "./avalon-dialog/avalon-dialog.component";
-import { StrataRdna3DialogComponent, StrataRdna3DialogData } from "./strata-rdna3-dialog/strata-rdna3-dialog.component";
+import { StrataQwen3flashDialogComponent, StrataQwen3flashDialogData } from "./strata-qwen3flash-dialog/strata-qwen3flash-dialog.component";
 import { StrataDsv41DialogComponent, StrataDsv41DialogData } from "./strata-dsv41-dialog/strata-dsv41-dialog.component";
+import { StrataQwen4a3bDialogComponent, StrataQwen4a3bDialogData } from "./strata-qwen4a3b-dialog/strata-qwen4a3b-dialog.component";
 import { MayaDialogComponent, MayaDialogData } from "./maya-dialog/maya-dialog.component";
 import { MatIconModule } from "@angular/material/icon";
 
@@ -299,13 +300,17 @@ export class ServicesComponent implements OnInit {
       const data: AvalonDialogData = { config, allConfigs: this.configs(), clone };
       const ref = this.dialog.open(AvalonDialogComponent, { data, minWidth: "800px" });
       this.handleDialogResult(ref, config, clone);
-    } else if (type === "strata-rdna3") {
-      const data: StrataRdna3DialogData = { config, allConfigs: this.configs(), clone };
-      const ref = this.dialog.open(StrataRdna3DialogComponent, { data, minWidth: "800px" });
+    } else if (type === "strata-qwen3flash") {
+      const data: StrataQwen3flashDialogData = { config, allConfigs: this.configs(), clone };
+      const ref = this.dialog.open(StrataQwen3flashDialogComponent, { data, minWidth: "800px" });
       this.handleDialogResult(ref, config, clone);
     } else if (type === "strata-dsv41") {
       const data: StrataDsv41DialogData = { config, allConfigs: this.configs(), clone };
       const ref = this.dialog.open(StrataDsv41DialogComponent, { data, minWidth: "800px" });
+      this.handleDialogResult(ref, config, clone);
+    } else if (type === "strata-qwen4a3b") {
+      const data: StrataQwen4a3bDialogData = { config, allConfigs: this.configs(), clone };
+      const ref = this.dialog.open(StrataQwen4a3bDialogComponent, { data, minWidth: "800px" });
       this.handleDialogResult(ref, config, clone);
     } else if (type === "maya") {
       const data: MayaDialogData = { config, allConfigs: this.configs(), clone };
@@ -324,8 +329,9 @@ export class ServicesComponent implements OnInit {
       | ServiceDialogComponent
       | VllmDialogComponent
       | AvalonDialogComponent
-      | StrataRdna3DialogComponent
+      | StrataQwen3flashDialogComponent
       | StrataDsv41DialogComponent
+      | StrataQwen4a3bDialogComponent
       | MayaDialogComponent
     >,
     config: ServiceConfig | null,

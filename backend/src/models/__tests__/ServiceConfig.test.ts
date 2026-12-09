@@ -43,22 +43,22 @@ env.GPUS=ROCm0
     );
   });
 
-  it("recognises the strata-rdna3 type and writes it back", () => {
+  it("recognises the strata-qwen3flash type and writes it back", () => {
     const cfg = parseConfigFile(
       "strata-qwen3_8_flash-q8-3gpu-256k",
-      `type=strata-rdna3
-command=/home/yar/MyDocs/AiChat/strata-rdna3/run.sh
+      `type=strata-qwen3flash
+command=/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen3flash.sh
 unit.user=yar
 --model /data/model-00001-of-00006.gguf
 --mtp off
 `,
     );
 
-    expect(cfg.type).toBe("strata-rdna3");
+    expect(cfg.type).toBe("strata-qwen3flash");
     expect(cfg.user).toBe("yar");
     expect(cfg.flags).toEqual(["--model /data/model-00001-of-00006.gguf", "--mtp off"]);
     expect(serializeConfig(cfg)).toBe(
-      "type=strata-rdna3\ncommand=/home/yar/MyDocs/AiChat/strata-rdna3/run.sh\nunit.user=yar\n--model /data/model-00001-of-00006.gguf\n--mtp off\n",
+      "type=strata-qwen3flash\ncommand=/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen3flash.sh\nunit.user=yar\n--model /data/model-00001-of-00006.gguf\n--mtp off\n",
     );
   });
 
@@ -81,6 +81,26 @@ unit.user=yar
     ]);
     expect(serializeConfig(cfg)).toBe(
       "type=strata-dsv41\ncommand=/home/yar/MyDocs/AiChat/strata-rdna3/run-dsv41.sh\nunit.user=yar\n--pack /mnt/ssd2t/lmstudio/packs/deepseek-v4.1-flash-ist-das-2.00bpw\n--ctx 32768\n",
+    );
+  });
+
+  it("recognises the strata-qwen4a3b type and writes it back", () => {
+    const cfg = parseConfigFile(
+      "strata-qwen4a3b-2tp",
+      `type=strata-qwen4a3b
+command=/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen4a3b.sh
+unit.user=yar
+--gpus 0,1
+--tp 2
+--ctx 262144
+`,
+    );
+
+    expect(cfg.type).toBe("strata-qwen4a3b");
+    expect(cfg.user).toBe("yar");
+    expect(cfg.flags).toEqual(["--gpus 0,1", "--tp 2", "--ctx 262144"]);
+    expect(serializeConfig(cfg)).toBe(
+      "type=strata-qwen4a3b\ncommand=/home/yar/MyDocs/AiChat/strata-rdna3/run-qwen4a3b.sh\nunit.user=yar\n--gpus 0,1\n--tp 2\n--ctx 262144\n",
     );
   });
 

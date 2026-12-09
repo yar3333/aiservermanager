@@ -23,7 +23,7 @@ import { parseContextSize, formatContextSize, CONTEXT_PRESETS } from "../../../u
 import { of, catchError } from "rxjs";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 
-export interface StrataRdna3DialogData {
+export interface StrataQwen4a3bDialogData {
   /** Existing config for edit mode, or null for create. */
   config: ServiceConfig | null;
   /** All user-created configs (for command quick-select and path reuse). */
@@ -33,97 +33,99 @@ export interface StrataRdna3DialogData {
 }
 
 /**
- * Every default below is the value strata-rdna3/run.sh itself documents in `--help`, so a
- * field left at its default emits nothing and the launcher keeps deciding it. The three
- * exceptions are the options whose run.sh default means "don't touch the fork's config
- * pair" (conv-slots, kv-resident, vram-reserve-mib): an empty field emits nothing, a typed
- * value — including 0 — replaces that pair.
+ * Every default below is the value strata-rdna3/run-qwen4a3b.sh itself documents in `--help`, so a
+ * field left at its default emits nothing and the launcher keeps deciding it. The exception is
+ * --vram-reserve-mib: the launcher computes it (802 at ctx >= 1M, 512 below, at least 2048 with
+ * vision), so an empty field emits nothing and a typed value — including 0 — replaces the choice.
+ *
+ * The engine path, ROCm root and keys file have no fields on purpose: run-qwen4a3b.sh keeps their
+ * defaults fixed to this launcher, and the API key is fed through the environment instead.
  */
 const DEFAULT_OPTIONS = {
   // Model & pack
   model: "",
+  ple: "",
   pack: "",
+  tokenizer: "",
+  dflash2: "",
+  draftVocab: "",
+  expertProfile: "",
   mmproj: "",
-  dataDir: "",
-  rocm: "",
-  keysIni: "",
-  // Card layout
-  gpus: "0,1",
-  tp: "2",
+  // Vision
+  vision: "off",
+  visionDev: "3",
+  // Cards & context
+  gpus: "0,1,2,3",
+  tp: "none",
   layerSplit: "auto",
-  pipelineWindows: 2,
-  // Context & cache
-  ctxSize: 262144,
-  convCacheMib: 0,
-  convSlots: "",
-  kvResident: "",
+  ctxSize: 1048576,
+  prefill: 16384,
   vramReserveMib: "",
   pleIo: "ram",
-  // Modes
-  mtp: "on",
-  vision: "off",
-  visionDev: 3,
-  megakernel: "off",
-  toolcall: "off",
-  reasoningEffort: "medium",
-  reasoningBudget: "",
+  kv: "int8",
+  // Draft
+  drafting: "dflash2",
+  spec: 8,
+  draftConf: "0.35",
   // Server
   port: 4239,
+  log: "",
   // Free-form
   extraFlags: "",
   envText: "",
 };
 
-/**
- * MiB --vram-reserve-mib must leave on a card the vision encoder shares with the model.
- * Below it the engine fills the card to zero and the encoder is SIGKILLed — measured on the
- * 4-GPU Q8 configs, which is why they all carry `--vram-reserve-mib 2048`.
- */
-const MIN_VRAM_RESERVE_FOR_SHARED_CARD = 2048;
+/** --tp: the engine accepts 1|2 only, "none" is the launcher's word for no tensor-parallel. */
+const TP_OPTIONS = ["none", "1", "2"];
 
-/** --tensor-parallel only accepts these; the launcher spells "no tensor split" as `none`. */
-const TP_OPTIONS = ["2", "1", "none"];
+/** --vision: the image encoder is a separate stock-build process. */
+const VISION_OPTIONS = ["on", "off"];
 
+/** --ple-io: ram keeps the PLE table in RAM, direct reads it from disk per token. */
 const PLE_IO_OPTIONS = ["ram", "direct"];
-const REASONING_EFFORTS = ["none", "low", "medium", "high"];
+
+/** --kv: int8 is what upstream measured at. */
+const KV_OPTIONS = ["int8", "f16"];
+
+/** --drafting: DFlash2 is this fork's drafter; mtp is the Flash-Next one. */
+const DRAFTING_OPTIONS = ["dflash2", "mtp", "off"];
 
 /** Flags the structured fields own; anything else stays verbatim in the extra-flags field. */
-const KNOWN_STRATA_FLAGS = new Set([
+const KNOWN_QWEN4A3B_FLAGS = new Set([
   "--model",
+  "--ple",
   "--pack",
+  "--tokenizer",
+  "--dflash2",
+  "--draft-vocab",
+  "--expert-profile",
   "--mmproj",
-  "--data-dir",
-  "--rocm",
-  "--keys-ini",
+  "--vision",
+  "--vision-dev",
   "--gpus",
   "--tp",
   "--layer-split",
-  "--pipeline-windows",
   "--ctx",
-  "--conv-cache-mib",
-  "--conv-slots",
-  "--kv-resident",
+  "--prefill",
   "--vram-reserve-mib",
   "--ple-io",
-  "--mtp",
-  "--vision",
-  "--vision-dev",
-  "--megakernel",
-  "--toolcall",
-  "--reasoning-effort",
-  "--reasoning-budget",
+  "--kv",
+  "--drafting",
+  "--spec",
+  "--draft-conf",
   "--port",
+  "--log",
 ]);
 
 const NAME_REGEX = "^[a-zA-Z][a-zA-Z0-9_-]{0,127}$";
 
-/** null/undefined and "" are the same setting here: "leave it to run.sh". */
+/** null/undefined and "" are the same setting here: "leave it to run-qwen4a3b.sh". */
 function normalize(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
 /**
- * Comma-separated list without whitespace ("0, 1, 2" → "0,1,2"). run.sh splits argv, so a
+ * Comma-separated list without whitespace ("0, 1, 2" → "0,1,2"). run-qwen4a3b.sh splits argv, so a
  * space in the list would reach the parser as a second argument and abort the launch.
  */
 function collapseList(value: unknown): string {
@@ -161,7 +163,7 @@ function flagRaw(flags: string[], name: string): string {
 }
 
 @Component({
-  selector: "app-strata-rdna3-dialog",
+  selector: "app-strata-qwen4a3b-dialog",
   standalone: true,
   imports: [
     CommonModule,
@@ -178,13 +180,13 @@ function flagRaw(flags: string[], name: string): string {
     MatTooltipModule,
     FileAutocompleteComponent,
   ],
-  templateUrl: "./strata-rdna3-dialog.component.html",
-  styleUrls: ["./strata-rdna3-dialog.component.scss"],
+  templateUrl: "./strata-qwen4a3b-dialog.component.html",
+  styleUrls: ["./strata-qwen4a3b-dialog.component.scss"],
 })
-export class StrataRdna3DialogComponent implements OnInit {
+export class StrataQwen4a3bDialogComponent implements OnInit {
   private fb = inject(FormBuilder);
-  private dialogRef = inject(MatDialogRef<StrataRdna3DialogComponent>);
-  private data: StrataRdna3DialogData = inject(MAT_DIALOG_DATA);
+  private dialogRef = inject(MatDialogRef<StrataQwen4a3bDialogComponent>);
+  private data: StrataQwen4a3bDialogData = inject(MAT_DIALOG_DATA);
   private gpuService = inject(GpuService);
   private cdr = inject(ChangeDetectorRef);
   private destroyRef = inject(DestroyRef);
@@ -197,9 +199,10 @@ export class StrataRdna3DialogComponent implements OnInit {
   readonly isClone = this.data.clone === true;
 
   readonly tpOptions = TP_OPTIONS;
+  readonly visionOptions = VISION_OPTIONS;
   readonly pleIoOptions = PLE_IO_OPTIONS;
-  readonly reasoningEfforts = REASONING_EFFORTS;
-  readonly minVramReserveForSharedCard = MIN_VRAM_RESERVE_FOR_SHARED_CARD;
+  readonly kvOptions = KV_OPTIONS;
+  readonly draftingOptions = DRAFTING_OPTIONS;
 
   /** All unique commands from other configs (excludes current in edit mode). */
   readonly allExistingCommands = computed<{ command: string; from: string }[]>(() => {
@@ -243,33 +246,32 @@ export class StrataRdna3DialogComponent implements OnInit {
     command: [this.data.config?.command ?? "", Validators.required],
     // Model & pack
     model: [DEFAULT_OPTIONS.model],
+    ple: [DEFAULT_OPTIONS.ple],
     pack: [DEFAULT_OPTIONS.pack],
+    tokenizer: [DEFAULT_OPTIONS.tokenizer],
+    dflash2: [DEFAULT_OPTIONS.dflash2],
+    draftVocab: [DEFAULT_OPTIONS.draftVocab],
+    expertProfile: [DEFAULT_OPTIONS.expertProfile],
     mmproj: [DEFAULT_OPTIONS.mmproj],
-    dataDir: [DEFAULT_OPTIONS.dataDir],
-    rocm: [DEFAULT_OPTIONS.rocm],
-    keysIni: [DEFAULT_OPTIONS.keysIni],
-    // Card layout
+    // Vision
+    vision: [DEFAULT_OPTIONS.vision],
+    visionDev: [DEFAULT_OPTIONS.visionDev],
+    // Cards & context
     gpus: [DEFAULT_OPTIONS.gpus],
     tp: [DEFAULT_OPTIONS.tp],
     layerSplit: [DEFAULT_OPTIONS.layerSplit],
-    pipelineWindows: [DEFAULT_OPTIONS.pipelineWindows],
-    // Context & cache
     ctxSize: [formatContextSize(DEFAULT_OPTIONS.ctxSize, 1)],
-    convCacheMib: [DEFAULT_OPTIONS.convCacheMib],
-    convSlots: [DEFAULT_OPTIONS.convSlots],
-    kvResident: [DEFAULT_OPTIONS.kvResident],
+    prefill: [DEFAULT_OPTIONS.prefill as number | string],
     vramReserveMib: [DEFAULT_OPTIONS.vramReserveMib],
     pleIo: [DEFAULT_OPTIONS.pleIo],
-    // Modes
-    mtp: [DEFAULT_OPTIONS.mtp],
-    vision: [DEFAULT_OPTIONS.vision],
-    visionDev: [DEFAULT_OPTIONS.visionDev],
-    megakernel: [DEFAULT_OPTIONS.megakernel],
-    toolcall: [DEFAULT_OPTIONS.toolcall],
-    reasoningEffort: [DEFAULT_OPTIONS.reasoningEffort],
-    reasoningBudget: [DEFAULT_OPTIONS.reasoningBudget],
+    kv: [DEFAULT_OPTIONS.kv],
+    // Draft
+    drafting: [DEFAULT_OPTIONS.drafting],
+    spec: [DEFAULT_OPTIONS.spec],
+    draftConf: [DEFAULT_OPTIONS.draftConf],
     // Server
     port: [DEFAULT_OPTIONS.port],
+    log: [DEFAULT_OPTIONS.log],
     // Free-form
     extraFlags: [DEFAULT_OPTIONS.extraFlags],
     envText: [DEFAULT_OPTIONS.envText],
@@ -288,12 +290,7 @@ export class StrataRdna3DialogComponent implements OnInit {
     initialValue: [],
   });
 
-  /** Runtime device numbers — what --gpus and --vision-dev expect. */
-  readonly gpuIndices = computed<number[]>(() => [
-    ...new Set(this.availableGpus().map((g) => g.gpuIndex)),
-  ]);
-
-  /** "0 — RX 7900 XTX, 1 — …" for the tooltip of the card fields. */
+  /** "0 — RX 7900 XTX, 1 — …" for the tooltip of the card field. */
   readonly gpuSummary = computed<string>(() =>
     this.availableGpus()
       .map((g) => `${g.gpuIndex} — ${g.name}`)
@@ -303,8 +300,8 @@ export class StrataRdna3DialogComponent implements OnInit {
   /** Names the numbers the field expects, so nobody types a ROCmN label by habit. */
   readonly gpuTooltip = computed<string>(() =>
     this.gpuSummary()
-      ? `Cards the model is split across (--gpus): runtime device numbers separated by commas. This host: ${this.gpuSummary()}`
-      : "Cards the model is split across (--gpus): runtime device numbers separated by commas. Default: 0,1",
+      ? `Physical cards the engine may use (--gpus): runtime device numbers separated by commas. This host: ${this.gpuSummary()}`
+      : "Physical cards the engine may use (--gpus): runtime device numbers separated by commas. Default: 0,1,2,3",
   );
 
   /** Preset context sizes (raw token counts; strata has no per-slot multiplier). */
@@ -314,9 +311,8 @@ export class StrataRdna3DialogComponent implements OnInit {
 
   // ── Paths reused from other configs ──
 
-  readonly existingModelPaths = computed<string[]>(() => this.existingFlagValues("--model"));
   readonly existingPackPaths = computed<string[]>(() => this.existingFlagValues("--pack"));
-  readonly existingMmprojPaths = computed<string[]>(() => this.existingFlagValues("--mmproj"));
+  readonly existingProfilePaths = computed<string[]>(() => this.existingFlagValues("--expert-profile"));
 
   /** Values one flag already has in the other configs. */
   private existingFlagValues(flagName: string): string[] {
@@ -365,48 +361,25 @@ export class StrataRdna3DialogComponent implements OnInit {
   private readonly formValue = toSignal(this.form.valueChanges, { initialValue: this.form.value });
 
   readonly visionValue = computed(() => (this.formValue()?.vision as string) ?? DEFAULT_OPTIONS.vision);
-  readonly toolcallValue = computed(() => (this.formValue()?.toolcall as string) ?? DEFAULT_OPTIONS.toolcall);
-  readonly pleIoValue = computed(() => (this.formValue()?.pleIo as string) ?? DEFAULT_OPTIONS.pleIo);
+  readonly draftingValue = computed(() => (this.formValue()?.drafting as string) ?? DEFAULT_OPTIONS.drafting);
+  readonly tpValue = computed(() => (this.formValue()?.tp as string) ?? DEFAULT_OPTIONS.tp);
+  readonly gpusValue = computed(() => (this.formValue()?.gpus as string) ?? DEFAULT_OPTIONS.gpus);
 
   readonly isVisionOn = computed(() => this.visionValue() === "on");
-  readonly isToolcallOn = computed(() => this.toolcallValue() === "on");
 
-  /** run.sh applies reasoning_effort / reasoning_budget only inside the toolcall branch. */
-  readonly isReasoningDisabled = computed(() => !this.isToolcallOn());
-
-  /** --vision-dev is read only when the encoder is enabled. */
-  readonly isVisionDevDisabled = computed(() => !this.isVisionOn());
-
-  /** Numbers of the cards listed in --gpus. */
-  readonly gpusList = computed<number[]>(() =>
-    (this.formValue()?.gpus as string ?? "")
-      .split(",")
-      .map((n) => parseInt(n.trim(), 10))
-      .filter((n) => !isNaN(n)),
-  );
+  /** How many cards the --gpus list names (the launcher counts them the same way). */
+  readonly gpuCount = computed(() => collapseList(this.gpusValue()).split(",").filter(Boolean).length);
 
   /**
-   * The engine takes 1|2 for --tensor-parallel (generate.cpp), so more than two cards can
-   * only be laid out with `--tp none` plus --layer-split.
+   * The engine takes DFlash2 only together with --tp 2; on a layer split over more than one card
+   * the launcher prints a message and turns the drafter off itself. Warn before saving into that.
    */
-  readonly isTensorParallelTooNarrow = computed(
-    () => this.gpusList().length > 2 && (this.formValue()?.tp as string) !== "none",
+  readonly isDflash2AutoOff = computed(
+    () => this.draftingValue() === "dflash2" && this.tpValue() === "none" && this.gpuCount() > 1,
   );
 
-  /**
-   * The encoder shares a card with the model: without a reserve the engine fills that card
-   * to zero and the encoder dies of SIGKILL, so --vram-reserve-mib has to cover it.
-   */
-  readonly isVisionCardClash = computed(() => {
-    if (!this.isVisionOn()) return false;
-    const dev = parseInt(normalize(this.formValue()?.visionDev), 10);
-    if (isNaN(dev) || !this.gpusList().includes(dev)) return false;
-    const reserve = parseInt(normalize(this.formValue()?.vramReserveMib), 10);
-    return isNaN(reserve) || reserve < MIN_VRAM_RESERVE_FOR_SHARED_CARD;
-  });
-
-  /** --ple-io direct reads the PLE table from SSD per token — 4-5x slower (22 vs 95 tok/s). */
-  readonly isPleIoSlow = computed(() => this.pleIoValue() === "direct");
+  /** --spec / --draft-conf only reach the engine through the DFlash2 user_args. */
+  readonly isDraftingNotDflash2 = computed(() => this.draftingValue() !== "dflash2");
 
   /**
    * Which fields are locked, put on the controls because Angular ignores a `disabled`
@@ -415,9 +388,6 @@ export class StrataRdna3DialogComponent implements OnInit {
    */
   private readonly lockedFields = syncDisabledControls(this.form, () => ({
     group: this.runAs.isGroupDisabled(),
-    visionDev: this.isVisionDevDisabled(),
-    reasoningEffort: this.isReasoningDisabled(),
-    reasoningBudget: this.isReasoningDisabled(),
   }));
 
   ngOnInit(): void {
@@ -441,37 +411,36 @@ export class StrataRdna3DialogComponent implements OnInit {
 
     // Model & pack
     f.model.setValue(flagStr(flags, "--model", DEFAULT_OPTIONS.model));
+    f.ple.setValue(flagStr(flags, "--ple", DEFAULT_OPTIONS.ple));
     f.pack.setValue(flagStr(flags, "--pack", DEFAULT_OPTIONS.pack));
+    f.tokenizer.setValue(flagStr(flags, "--tokenizer", DEFAULT_OPTIONS.tokenizer));
+    f.dflash2.setValue(flagStr(flags, "--dflash2", DEFAULT_OPTIONS.dflash2));
+    f.draftVocab.setValue(flagStr(flags, "--draft-vocab", DEFAULT_OPTIONS.draftVocab));
+    f.expertProfile.setValue(flagStr(flags, "--expert-profile", DEFAULT_OPTIONS.expertProfile));
     f.mmproj.setValue(flagStr(flags, "--mmproj", DEFAULT_OPTIONS.mmproj));
-    f.dataDir.setValue(flagStr(flags, "--data-dir", DEFAULT_OPTIONS.dataDir));
-    f.rocm.setValue(flagStr(flags, "--rocm", DEFAULT_OPTIONS.rocm));
-    f.keysIni.setValue(flagStr(flags, "--keys-ini", DEFAULT_OPTIONS.keysIni));
 
-    // Card layout
+    // Vision
+    f.vision.setValue(flagStr(flags, "--vision", DEFAULT_OPTIONS.vision));
+    f.visionDev.setValue(flagStr(flags, "--vision-dev", DEFAULT_OPTIONS.visionDev));
+
+    // Cards & context
     f.gpus.setValue(flagStr(flags, "--gpus", DEFAULT_OPTIONS.gpus));
     f.tp.setValue(flagStr(flags, "--tp", DEFAULT_OPTIONS.tp));
     f.layerSplit.setValue(flagStr(flags, "--layer-split", DEFAULT_OPTIONS.layerSplit));
-    f.pipelineWindows.setValue(flagNum(flags, "--pipeline-windows", DEFAULT_OPTIONS.pipelineWindows));
-
-    // Context & cache
     f.ctxSize.setValue(formatContextSize(flagNum(flags, "--ctx", DEFAULT_OPTIONS.ctxSize), 1));
-    f.convCacheMib.setValue(flagNum(flags, "--conv-cache-mib", DEFAULT_OPTIONS.convCacheMib));
-    f.convSlots.setValue(flagRaw(flags, "--conv-slots"));
-    f.kvResident.setValue(flagRaw(flags, "--kv-resident"));
+    f.prefill.setValue(flagNum(flags, "--prefill", DEFAULT_OPTIONS.prefill));
     f.vramReserveMib.setValue(flagRaw(flags, "--vram-reserve-mib"));
     f.pleIo.setValue(flagStr(flags, "--ple-io", DEFAULT_OPTIONS.pleIo));
+    f.kv.setValue(flagStr(flags, "--kv", DEFAULT_OPTIONS.kv));
 
-    // Modes
-    f.mtp.setValue(flagStr(flags, "--mtp", DEFAULT_OPTIONS.mtp));
-    f.vision.setValue(flagStr(flags, "--vision", DEFAULT_OPTIONS.vision));
-    f.visionDev.setValue(flagNum(flags, "--vision-dev", DEFAULT_OPTIONS.visionDev));
-    f.megakernel.setValue(flagStr(flags, "--megakernel", DEFAULT_OPTIONS.megakernel));
-    f.toolcall.setValue(flagStr(flags, "--toolcall", DEFAULT_OPTIONS.toolcall));
-    f.reasoningEffort.setValue(flagStr(flags, "--reasoning-effort", DEFAULT_OPTIONS.reasoningEffort));
-    f.reasoningBudget.setValue(flagRaw(flags, "--reasoning-budget"));
+    // Draft
+    f.drafting.setValue(flagStr(flags, "--drafting", DEFAULT_OPTIONS.drafting));
+    f.spec.setValue(flagNum(flags, "--spec", DEFAULT_OPTIONS.spec));
+    f.draftConf.setValue(flagStr(flags, "--draft-conf", DEFAULT_OPTIONS.draftConf));
 
     // Server
     f.port.setValue(flagNum(flags, "--port", DEFAULT_OPTIONS.port));
+    f.log.setValue(flagStr(flags, "--log", DEFAULT_OPTIONS.log));
 
     // Flags no field covers stay verbatim.
     f.extraFlags.setValue(this.extractExtraFlags(flags).join("\n"));
@@ -494,7 +463,7 @@ export class StrataRdna3DialogComponent implements OnInit {
     const result: string[] = [];
     for (const entry of flags) {
       const key = entry.split(/\s|=/)[0];
-      if (entry.startsWith("--") && !KNOWN_STRATA_FLAGS.has(key)) {
+      if (entry.startsWith("--") && !KNOWN_QWEN4A3B_FLAGS.has(key)) {
         result.push(entry);
       }
     }
@@ -521,8 +490,9 @@ export class StrataRdna3DialogComponent implements OnInit {
   }
 
   /**
-   * Add a flag whose run.sh default is "absent" (the fork's config pair stands). Here 0 is a
-   * real value, so only an empty field emits nothing.
+   * Add a flag whose run-qwen4a3b.sh default is computed by the launcher (the VRAM reserve:
+   * 802 at ctx >= 1M, 512 below, at least 2048 with vision). Here 0 is a real value, so only an
+   * empty field emits nothing.
    */
   private addWhenSet(flags: string[], flag: string, value: unknown): void {
     const raw = normalize(value).trim();
@@ -530,8 +500,8 @@ export class StrataRdna3DialogComponent implements OnInit {
   }
 
   /**
-   * Argument order mirrors the existing strata configs (model/pack/mmproj → mtp → card
-   * layout → cache → vision → toolcall), so re-saving one of them shuffles nothing.
+   * Argument order mirrors run-qwen4a3b.sh `--help` (model & pack → cards & context → draft →
+   * server), so re-saving an existing config shuffles nothing.
    */
   buildFlags(): string[] {
     const flags: string[] = [];
@@ -539,46 +509,41 @@ export class StrataRdna3DialogComponent implements OnInit {
 
     // Model & pack
     this.addIf(flags, "--model", c.model.value, DEFAULT_OPTIONS.model);
+    this.addIf(flags, "--ple", c.ple.value, DEFAULT_OPTIONS.ple);
     this.addIf(flags, "--pack", c.pack.value, DEFAULT_OPTIONS.pack);
+    this.addIf(flags, "--tokenizer", c.tokenizer.value, DEFAULT_OPTIONS.tokenizer);
+    this.addIf(flags, "--dflash2", c.dflash2.value, DEFAULT_OPTIONS.dflash2);
+    this.addIf(flags, "--draft-vocab", c.draftVocab.value, DEFAULT_OPTIONS.draftVocab);
+    this.addIf(flags, "--expert-profile", c.expertProfile.value, DEFAULT_OPTIONS.expertProfile);
     this.addIf(flags, "--mmproj", c.mmproj.value, DEFAULT_OPTIONS.mmproj);
-    this.addIf(flags, "--data-dir", c.dataDir.value, DEFAULT_OPTIONS.dataDir);
-    this.addIf(flags, "--rocm", c.rocm.value, DEFAULT_OPTIONS.rocm);
-    this.addIf(flags, "--keys-ini", c.keysIni.value, DEFAULT_OPTIONS.keysIni);
 
-    // Modes that move the model layout first, as the existing configs do
-    this.addIf(flags, "--mtp", c.mtp.value, DEFAULT_OPTIONS.mtp);
+    // Vision
+    this.addIf(flags, "--vision", c.vision.value, DEFAULT_OPTIONS.vision);
+    this.addIf(flags, "--vision-dev", c.visionDev.value, DEFAULT_OPTIONS.visionDev);
 
-    // Card layout
+    // Cards & context
     this.addIf(flags, "--gpus", collapseList(c.gpus.value), DEFAULT_OPTIONS.gpus);
     this.addIf(flags, "--tp", c.tp.value, DEFAULT_OPTIONS.tp);
-    this.addIf(flags, "--layer-split", collapseList(c.layerSplit.value), DEFAULT_OPTIONS.layerSplit);
-    this.addIf(flags, "--pipeline-windows", c.pipelineWindows.value, DEFAULT_OPTIONS.pipelineWindows);
-
-    // Context & cache
-    this.addIf(flags, "--ctx", +parseContextSize(c.ctxSize.value ?? ""), DEFAULT_OPTIONS.ctxSize);
-    this.addIf(flags, "--conv-cache-mib", c.convCacheMib.value, DEFAULT_OPTIONS.convCacheMib);
-    this.addWhenSet(flags, "--conv-slots", c.convSlots.value);
-    this.addWhenSet(flags, "--kv-resident", c.kvResident.value);
-    this.addIf(flags, "--ple-io", c.pleIo.value, DEFAULT_OPTIONS.pleIo);
-
-    // Vision. The reserve is emitted here, not with the other cache knobs, because that is
-    // where the existing configs carry it — it exists for the encoder sharing a card.
-    this.addIf(flags, "--vision", c.vision.value, DEFAULT_OPTIONS.vision);
-    if (this.isVisionOn()) {
-      this.addIf(flags, "--vision-dev", c.visionDev.value, DEFAULT_OPTIONS.visionDev);
-    }
+    this.addIf(flags, "--layer-split", c.layerSplit.value, DEFAULT_OPTIONS.layerSplit);
+    // A cleared context field parses to 0, which run-qwen4a3b.sh would reject — emit nothing then.
+    const ctxTokens = +parseContextSize(c.ctxSize.value ?? "");
+    if (ctxTokens > 0) this.addIf(flags, "--ctx", ctxTokens, DEFAULT_OPTIONS.ctxSize);
+    // A cleared prefill field parses to 0, which run-qwen4a3b.sh would reject — emit nothing then.
+    const prefill = Number(c.prefill.value);
+    if (prefill > 0) this.addIf(flags, "--prefill", prefill, DEFAULT_OPTIONS.prefill);
     this.addWhenSet(flags, "--vram-reserve-mib", c.vramReserveMib.value);
+    this.addIf(flags, "--ple-io", c.pleIo.value, DEFAULT_OPTIONS.pleIo);
+    this.addIf(flags, "--kv", c.kv.value, DEFAULT_OPTIONS.kv);
 
-    // Agent mode and its reasoning defaults, which run.sh reads only in that branch
-    this.addIf(flags, "--megakernel", c.megakernel.value, DEFAULT_OPTIONS.megakernel);
-    this.addIf(flags, "--toolcall", c.toolcall.value, DEFAULT_OPTIONS.toolcall);
-    if (this.isToolcallOn()) {
-      this.addIf(flags, "--reasoning-effort", c.reasoningEffort.value, DEFAULT_OPTIONS.reasoningEffort);
-      this.addWhenSet(flags, "--reasoning-budget", c.reasoningBudget.value);
-    }
+    // Draft
+    this.addIf(flags, "--drafting", c.drafting.value, DEFAULT_OPTIONS.drafting);
+    const spec = Number(c.spec.value);
+    if (spec > 0) this.addIf(flags, "--spec", spec, DEFAULT_OPTIONS.spec);
+    this.addIf(flags, "--draft-conf", c.draftConf.value, DEFAULT_OPTIONS.draftConf);
 
     // Server
     this.addIf(flags, "--port", c.port.value, DEFAULT_OPTIONS.port);
+    this.addIf(flags, "--log", c.log.value, DEFAULT_OPTIONS.log);
 
     // Free-form arguments, verbatim
     for (const line of (c.extraFlags.value as string).split("\n")) {
@@ -595,7 +560,7 @@ export class StrataRdna3DialogComponent implements OnInit {
     const environment = this.parseEnvironment(this.form.controls.envText.value as string);
     const cfg: ServiceConfig = {
       name: this.form.controls.name.value!.trim(),
-      type: "strata-rdna3" as ServiceType,
+      type: "strata-qwen4a3b" as ServiceType,
       command: this.form.controls.command.value!.trim(),
       flags: this.buildFlags(),
       ...(Object.keys(environment).length ? { environment } : {}),
