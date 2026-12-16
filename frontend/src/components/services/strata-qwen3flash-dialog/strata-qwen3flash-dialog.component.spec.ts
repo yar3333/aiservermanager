@@ -229,6 +229,21 @@ describe("StrataQwen3flashDialogComponent", () => {
     expect(lastSaved().flags).not.toContain("--vision off");
   });
 
+  it("emits --vision cpu without --vision-dev and locks the vision card", () => {
+    create(TWO_CARD_CONFIG);
+    component.form.controls.vision.setValue("cpu");
+    fixture.detectChanges();
+    expect(component.isVisionCpu()).toBe(true);
+    expect(component.isVisionDevDisabled()).toBe(true);
+    expect(component.form.controls.visionDev.disabled).toBe(true);
+    // The CPU encoder shares no card with the model, so the reserve clash cannot fire.
+    component.form.controls.visionDev.setValue(1);
+    expect(component.isVisionCardClash()).toBe(false);
+    component.save();
+    expect(lastSaved().flags).toContain("--vision cpu");
+    expect(lastSaved().flags).not.toContain("--vision-dev 1");
+  });
+
   it("keeps the reasoning fields for the toolcall branch run-qwen3flash.sh reads them in", () => {
     create(TWO_CARD_CONFIG);
     component.form.controls.reasoningEffort.setValue("low");

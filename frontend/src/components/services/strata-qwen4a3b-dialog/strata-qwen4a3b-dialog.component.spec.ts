@@ -296,6 +296,21 @@ describe("StrataQwen4a3bDialogComponent", () => {
     expect(el.querySelectorAll(".hint-warning").length).toBeGreaterThan(0);
   });
 
+  it("emits --vision cpu without --vision-dev and locks the encoder card", () => {
+    create(BASE_CONFIG);
+    component.form.controls.vision.setValue("cpu");
+    component.form.controls.visionDev.setValue("2");
+    fixture.detectChanges();
+    expect(component.isVisionCpu()).toBe(true);
+    expect(component.form.controls.visionDev.disabled).toBe(true);
+    // The CPU encoder needs no card, so the reserve floor does not apply.
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll(".hint-warning").length).toBe(0);
+    component.save();
+    expect(lastSaved().flags).toContain("--vision cpu");
+    expect(lastSaved().flags).not.toContain("--vision-dev 2");
+  });
+
   it("hands the API key and friends to the environment textarea", () => {
     create({
       name: "a",

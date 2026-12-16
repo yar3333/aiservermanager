@@ -251,9 +251,13 @@
 
       <div class="form-row">
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('vision')">
-          <mat-select formControlName="vision" matTooltip="Image encoder (--vision). off saves the VRAM the projector needs. Default: off">
+          <mat-select
+            formControlName="vision"
+            matTooltip="Image encoder (--vision). off saves the VRAM the projector needs; cpu runs the same reader on the CPU — no VRAM, but seconds per image and ~1.1 GB of system RAM. Default: off"
+          >
             <mat-option value="on">on</mat-option>
             <mat-option value="off">off</mat-option>
+            <mat-option value="cpu">cpu</mat-option>
           </mat-select>
           <mat-label>Vision (--vision)</mat-label>
         </mat-form-field>
@@ -265,7 +269,7 @@
             type="number"
             min="0"
             [matAutocomplete]="visionDevAuto"
-            matTooltip="Card the encoder runs on (--vision-dev). Pick one the model does not use, or leave a VRAM reserve of 2048 MiB and above"
+            matTooltip="Card the GPU encoder runs on (--vision-dev); cpu needs no card. Pick one the model does not use, or leave a VRAM reserve of 2048 MiB and above"
           />
           <mat-label>Vision card (--vision-dev)</mat-label>
         </mat-form-field>
@@ -284,6 +288,16 @@
             ({{ form.controls.gpus.value }}) and the VRAM reserve is below
             {{ minVramReserveForSharedCard }} MiB — the engine fills that card to zero and the encoder is
             killed. Use another card, or set the reserve to {{ minVramReserveForSharedCard }} and above.
+          </span>
+        </div>
+      }
+
+      @if (isVisionCpu()) {
+        <div class="hint">
+          <mat-icon>info</mat-icon>
+          <span>
+            cpu runs the encoder on the CPU: no VRAM, but each image takes seconds to encode and
+            ~1.1&nbsp;GB of system RAM. The vision card is not used.
           </span>
         </div>
       }

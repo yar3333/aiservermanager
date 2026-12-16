@@ -78,8 +78,8 @@ const DEFAULT_OPTIONS = {
 /** --tp: the engine accepts 1|2 only, "none" is the launcher's word for no tensor-parallel. */
 const TP_OPTIONS = ["none", "1", "2"];
 
-/** --vision: the image encoder is a separate stock-build process. */
-const VISION_OPTIONS = ["on", "off"];
+/** --vision: the image encoder is a separate stock-build process; cpu runs it on the CPU. */
+const VISION_OPTIONS = ["on", "off", "cpu"];
 
 /** --ple-io: ram keeps the PLE table in RAM, direct reads it from disk per token. */
 const PLE_IO_OPTIONS = ["ram", "direct"];
@@ -366,6 +366,7 @@ export class StrataQwen4a3bDialogComponent implements OnInit {
   readonly gpusValue = computed(() => (this.formValue()?.gpus as string) ?? DEFAULT_OPTIONS.gpus);
 
   readonly isVisionOn = computed(() => this.visionValue() === "on");
+  readonly isVisionCpu = computed(() => this.visionValue() === "cpu");
 
   /** How many cards the --gpus list names (the launcher counts them the same way). */
   readonly gpuCount = computed(() => collapseList(this.gpusValue()).split(",").filter(Boolean).length);
@@ -388,6 +389,8 @@ export class StrataQwen4a3bDialogComponent implements OnInit {
    */
   private readonly lockedFields = syncDisabledControls(this.form, () => ({
     group: this.runAs.isGroupDisabled(),
+    // --vision-dev only names the GPU encoder's card; cpu encodes without a card.
+    visionDev: !this.isVisionOn(),
   }));
 
   ngOnInit(): void {
@@ -517,9 +520,11 @@ export class StrataQwen4a3bDialogComponent implements OnInit {
     this.addIf(flags, "--expert-profile", c.expertProfile.value, DEFAULT_OPTIONS.expertProfile);
     this.addIf(flags, "--mmproj", c.mmproj.value, DEFAULT_OPTIONS.mmproj);
 
-    // Vision
+    // Vision. --vision-dev names the GPU encoder's card, so it is emitted only with vision on.
     this.addIf(flags, "--vision", c.vision.value, DEFAULT_OPTIONS.vision);
-    this.addIf(flags, "--vision-dev", c.visionDev.value, DEFAULT_OPTIONS.visionDev);
+    if (this.isVisionOn()) {
+      this.addIf(flags, "--vision-dev", c.visionDev.value, DEFAULT_OPTIONS.visionDev);
+    }
 
     // Cards & context
     this.addIf(flags, "--gpus", collapseList(c.gpus.value), DEFAULT_OPTIONS.gpus);

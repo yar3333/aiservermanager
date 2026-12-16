@@ -132,7 +132,7 @@
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('vision')">
           <mat-select
             formControlName="vision"
-            matTooltip="Image encoder (--vision). Default: off — at 1M context the VRAM is tight; on costs +0.9 GiB for the encoder and raises the per-card reserve to 2048 MiB"
+            matTooltip="Image encoder (--vision). Default: off — at 1M context the VRAM is tight; on costs +0.9 GiB for the encoder and raises the per-card reserve to 2048 MiB; cpu runs the same reader on the CPU — no VRAM, but seconds per image and ~1.1 GB of system RAM"
           >
             @for (v of visionOptions; track v) {
               <mat-option [value]="v">{{ v }}</mat-option>
@@ -142,10 +142,20 @@
         </mat-form-field>
 
         <mat-form-field appearance="outline" class="form-col" [class.changed]="isControlChanged('visionDev')">
-          <input matInput formControlName="visionDev" type="text" placeholder="3" matTooltip="Card running the encoder (--vision-dev). Default: 3 — the launcher keeps the model off it when vision is on" />
+          <input matInput formControlName="visionDev" type="text" placeholder="3" matTooltip="Card running the GPU encoder (--vision-dev); cpu needs no card. Default: 3 — the launcher keeps the model off it when vision is on" />
           <mat-label>Encoder card (--vision-dev)</mat-label>
         </mat-form-field>
       </div>
+
+      @if (isVisionCpu()) {
+        <div class="hint">
+          <mat-icon>info</mat-icon>
+          <span>
+            cpu runs the encoder on the CPU: no VRAM, but each image takes seconds to encode and
+            ~1.1&nbsp;GB of system RAM. The encoder card is not used.
+          </span>
+        </div>
+      }
 
       <app-file-autocomplete
         formControlName="mmproj"

@@ -369,6 +369,7 @@ export class StrataQwen3flashDialogComponent implements OnInit {
   readonly pleIoValue = computed(() => (this.formValue()?.pleIo as string) ?? DEFAULT_OPTIONS.pleIo);
 
   readonly isVisionOn = computed(() => this.visionValue() === "on");
+  readonly isVisionCpu = computed(() => this.visionValue() === "cpu");
   readonly isToolcallOn = computed(() => this.toolcallValue() === "on");
 
   /** run-qwen3flash.sh applies reasoning_effort / reasoning_budget only inside the toolcall branch. */
