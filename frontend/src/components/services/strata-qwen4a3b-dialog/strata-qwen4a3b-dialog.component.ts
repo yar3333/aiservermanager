@@ -3,6 +3,7 @@ import { CommonModule } from "@angular/common";
 import { FormsModule, ReactiveFormsModule, FormBuilder, Validators } from "@angular/forms";
 import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { MatButtonModule } from "@angular/material/button";
+import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatExpansionModule } from "@angular/material/expansion";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
@@ -63,6 +64,7 @@ const DEFAULT_OPTIONS = {
   vramReserveMib: "",
   pleIo: "ram",
   kv: "int8",
+  kvGrow: false,
   // Draft
   drafting: "dflash2",
   spec: 8,
@@ -110,6 +112,7 @@ const KNOWN_QWEN4A3B_FLAGS = new Set([
   "--vram-reserve-mib",
   "--ple-io",
   "--kv",
+  "--kv-grow",
   "--drafting",
   "--spec",
   "--draft-conf",
@@ -171,6 +174,7 @@ function flagRaw(flags: string[], name: string): string {
     ReactiveFormsModule,
     MatAutocompleteModule,
     MatButtonModule,
+    MatCheckboxModule,
     MatExpansionModule,
     MatFormFieldModule,
     MatInputModule,
@@ -265,6 +269,7 @@ export class StrataQwen4a3bDialogComponent implements OnInit {
     vramReserveMib: [DEFAULT_OPTIONS.vramReserveMib],
     pleIo: [DEFAULT_OPTIONS.pleIo],
     kv: [DEFAULT_OPTIONS.kv],
+    kvGrow: [DEFAULT_OPTIONS.kvGrow],
     // Draft
     drafting: [DEFAULT_OPTIONS.drafting],
     spec: [DEFAULT_OPTIONS.spec],
@@ -435,6 +440,7 @@ export class StrataQwen4a3bDialogComponent implements OnInit {
     f.vramReserveMib.setValue(flagRaw(flags, "--vram-reserve-mib"));
     f.pleIo.setValue(flagStr(flags, "--ple-io", DEFAULT_OPTIONS.pleIo));
     f.kv.setValue(flagStr(flags, "--kv", DEFAULT_OPTIONS.kv));
+    f.kvGrow.setValue(flags.some((e) => e.split(/\s|=/)[0] === "--kv-grow"));
 
     // Draft
     f.drafting.setValue(flagStr(flags, "--drafting", DEFAULT_OPTIONS.drafting));
@@ -539,6 +545,8 @@ export class StrataQwen4a3bDialogComponent implements OnInit {
     this.addWhenSet(flags, "--vram-reserve-mib", c.vramReserveMib.value);
     this.addIf(flags, "--ple-io", c.pleIo.value, DEFAULT_OPTIONS.pleIo);
     this.addIf(flags, "--kv", c.kv.value, DEFAULT_OPTIONS.kv);
+    // --kv-grow takes no value: the launcher sets KV_GROW=1 when it sees it.
+    if (c.kvGrow.value) flags.push("--kv-grow");
 
     // Draft
     this.addIf(flags, "--drafting", c.drafting.value, DEFAULT_OPTIONS.drafting);

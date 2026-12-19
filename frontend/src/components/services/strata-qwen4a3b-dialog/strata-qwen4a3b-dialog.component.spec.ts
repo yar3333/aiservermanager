@@ -109,6 +109,7 @@ describe("StrataQwen4a3bDialogComponent", () => {
     expect(f.vramReserveMib.value).toBe("");
     expect(f.pleIo.value).toBe("ram");
     expect(f.kv.value).toBe("int8");
+    expect(f.kvGrow.value).toBe(false);
     expect(f.drafting.value).toBe("dflash2");
     expect(f.spec.value).toBe(8);
     expect(f.draftConf.value).toBe("0.35");
@@ -158,6 +159,41 @@ describe("StrataQwen4a3bDialogComponent", () => {
     component.form.controls.kv.setValue("int8");
     component.save();
     expect(lastSaved().flags).toEqual([]);
+  });
+
+  it("emits the valueless --kv-grow only when checked", () => {
+    create(null);
+    component.form.controls.name.setValue("strata-qwen4a3b-new");
+    component.form.controls.command.setValue(RUN_QWEN4A3B);
+    component.save();
+    expect(saved().flags).toEqual([]);
+
+    component.form.controls.kvGrow.setValue(true);
+    component.save();
+    expect(lastSaved().flags).toEqual(["--kv-grow"]);
+
+    component.form.controls.kvGrow.setValue(false);
+    component.save();
+    expect(lastSaved().flags).toEqual([]);
+  });
+
+  it("reads a stored bare --kv-grow back as a checked box and keeps it on save", () => {
+    create({
+      name: "strata-qwen4a3b-grow",
+      type: "strata-qwen4a3b",
+      command: RUN_QWEN4A3B,
+      flags: ["--kv f16", "--kv-grow"],
+    });
+    expect(component.form.controls.kv.value).toBe("f16");
+    expect(component.form.controls.kvGrow.value).toBe(true);
+    // The flag is covered by a field, so it must not leak into the extra-flags textarea.
+    expect(component.form.controls.extraFlags.value).toBe("");
+    component.save();
+    expect(saved().flags).toEqual(["--kv f16", "--kv-grow"]);
+
+    component.form.controls.kvGrow.setValue(false);
+    component.save();
+    expect(lastSaved().flags).toEqual(["--kv f16"]);
   });
 
   it("emits a typed 0 for --vram-reserve-mib, whose launcher default is computed", () => {

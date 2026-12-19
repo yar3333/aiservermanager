@@ -184,7 +184,7 @@
     </mat-expansion-panel>
 
     <!-- ═══════════ Cards & Context ═══════════ -->
-    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('gpus', 'tp', 'layerSplit', 'ctxSize', 'prefill', 'vramReserveMib', 'pleIo', 'kv')">
+    <mat-expansion-panel expanded [class.has-changed]="isSectionChanged('gpus', 'tp', 'layerSplit', 'ctxSize', 'prefill', 'vramReserveMib', 'pleIo', 'kv', 'kvGrow')">
       <mat-expansion-panel-header>
         <mat-panel-title>Cards &amp; Context</mat-panel-title>
         <mat-panel-description>Empty fields keep the launcher's or the engine's value</mat-panel-description>
@@ -269,6 +269,13 @@
           </mat-select>
           <mat-label>K/V dtype (--kv)</mat-label>
         </mat-form-field>
+      </div>
+
+      <div class="form-row">
+        <mat-checkbox formControlName="kvGrow" [class.changed]="isControlChanged('kvGrow')"
+          matTooltip="Elastic K/V (--kv-grow): VRAM is only taken by the cells reached so far and the freed space goes to the expert cache. Off by default">
+          Elastic K/V (--kv-grow)
+        </mat-checkbox>
       </div>
 
       <div class="hint">

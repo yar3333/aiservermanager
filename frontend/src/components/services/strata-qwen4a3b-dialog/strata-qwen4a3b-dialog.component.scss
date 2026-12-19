@@ -109,3 +109,7 @@ mat-form-field.changed ::ng-deep {
     font-weight: 700;
   }
 }
+
+mat-checkbox.changed ::ng-deep label {
+  font-weight: 700;
+}
